@@ -34,7 +34,7 @@ cable (`adb reverse tcp:8443 tcp:8443`), plain `http://localhost:8443` works.
 |---|---|---|
 | `/quest/head/pose` | `PoseStamped` | headset pose |
 | `/quest/<arm>/pose` | `PoseStamped` | controller pose, at your wrist |
-| `/quest/<arm>/joy` | `Joy` | buttons (pressed) and axes (0..1), indexed as below |
+| `/quest/<arm>/joy` | `Joy` | buttons (pressed) and axes: each button's value (0..1), indexed as below, then from 8 the gamepad's axes (`buttons.STICK_X`, `STICK_Y`: -1..1) |
 | `/quest/settings` | `String` | JSON of the page's sliders |
 | `/quest/<arm>/haptic` | `Float32` | vibration strength 0..1, from teleop |
 | `/quest/<arm>/engaged` | `Bool` | clutch held, from teleop |

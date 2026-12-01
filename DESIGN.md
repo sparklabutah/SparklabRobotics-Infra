@@ -873,6 +873,16 @@ every cycle. `scripts/stretch_state.py` stands in for the driver's `/joint_state
 recordings. It only pulls status, which takes no lease; stretch4_lerobot's observe mode
 records beside the teleops the same way.
 
+**The Quest reaches Hello Robot's teleop through our bridge.** Their script reads the
+controller with oculus_reader: an app sideloaded onto the headset, read over adb, which needs
+Developer Mode and re-enabling wireless adb over USB after every headset reboot. Our bridge
+is a web page with nothing installed. `scripts/stretch_quest_teleop.py` subclasses their
+`HeadsetLink`, keeping its link-state logic, and hands their code what oculus_reader's app
+sends: the right controller's grip pose relative to the headset, `head⁻¹ · controller`, and
+the buttons by oculus_reader's names, with the stick's y flipped (WebXR's is -1 forward).
+Our page reports the grip pose shifted back to the wrist pivot, so twisting the hand moves
+the gripper's position less than with their app.
+
 ## Two rules plugin discovery depends on
 
 - **The package name starts with `lerobot_robot_`.** LeRobot imports every

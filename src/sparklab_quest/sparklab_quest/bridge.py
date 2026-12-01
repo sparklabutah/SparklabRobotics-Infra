@@ -42,6 +42,8 @@ from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import Image, Joy
 from std_msgs.msg import Bool, Float32, String
 
+from .buttons import AXES_START
+
 logger = logging.getLogger("quest_bridge")
 WEB_DIR = Path(get_package_share_directory("sparklab_quest")) / "web"
 HANDS = ("left", "right")
@@ -109,7 +111,8 @@ class QuestBridge(Node):
             joy.header.frame_id = "quest"
             buttons = ctrl.get("buttons") or []
             joy.buttons = [int(bool(b.get("p"))) for b in buttons]
-            joy.axes = [float(b.get("v", 0.0)) for b in buttons]
+            values = [float(b.get("v", 0.0)) for b in buttons][:AXES_START]
+            joy.axes = values + [0.0] * (AXES_START - len(values)) + [float(a) for a in ctrl.get("axes") or []]
             self._joy_pubs[hand].publish(joy)
 
     def publish_settings(self, update: dict) -> None:

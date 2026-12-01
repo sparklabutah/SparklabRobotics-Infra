@@ -114,21 +114,31 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 ### With the Quest
 
 Hello Robot's [stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop)
-drives the robot: hold the side grip and the gripper follows your hand; release it and the
-joystick drives the base; A and B close and open the gripper. Install it on the robot as its
-README's Install and Quest Dex Teleop Setup sections say, and copy the state publisher over
-once: `scp scripts/stretch_state.py stretch4:~/`.
+(`stretch_quest_dex_teleop.py`) drives the robot: hold the side grip and the gripper follows
+your hand; release it and the joystick drives the base; A and B close and open the gripper.
+It reads the Quest from our [bridge](../sparklab_quest/README.md) instead of its own headset
+app, through `scripts/stretch_quest_teleop.py`. On the robot it is in
+`~/repos/stretch4_quest_teleop`, with its venv in `.venv`; copy our two scripts over once:
+`scp scripts/stretch_state.py scripts/stretch_quest_teleop.py stretch4:~/`.
 
-As that README says, `stretch_driver` must not be running. On the robot, each in its own terminal:
+On the desktop, from the Jazzy env:
+
+```bash
+./scripts/stretch_quest_bridge.sh   # then open https://<desktop>:8443/ in the Quest and enter VR
+```
+
+As Hello Robot's README says, `stretch_driver` must not be running. On the robot, each in its
+own terminal:
 
 ```bash
 ros2 launch stretch_core gripper_camera.launch.py
 ros2 launch stretch_core luxonis.launch.py use_center:=true use_left:=true use_right:=true
 python3 ~/stretch_state.py   # /joint_states and /wheel_odom in stretch_driver's place; never commands
-cd ~/repos/stretch4_quest_teleop && python3 stretch_quest_dex_teleop.py
+~/repos/stretch4_quest_teleop/.venv/bin/python ~/stretch_quest_teleop.py
 ```
 
-Then on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`.
+`--dry-run` on the last runs everything but never touches the robot. Then on the desktop
+`TELEOP=stretch_quest ./scripts/stretch_record.sh`.
 
 ## More
 
