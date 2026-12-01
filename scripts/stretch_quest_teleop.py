@@ -168,8 +168,8 @@ class QuestTeleop(Node):
     def stop(self) -> None:
         self._send(np.zeros(5), 0.0, np.zeros(3))
 
-        """Velocity toward the trigger's opening: released is the top of the driver's range, open."""
-        """Velocity toward the trigger's opening: released, the top of the driver's range (open); pressed, the bottom."""
+    def _gripper(self, joy: Joy, position: float) -> float:
+        """Velocity toward the trigger's opening: released, the top of the driver's range (open); pressed, its foot."""
         if self._gripper_range is None:
             return 0.0
         closed, opened = self._gripper_range
