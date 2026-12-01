@@ -862,6 +862,13 @@ and the base never appears on `/cmd_vel`, so there is no command to read back. T
 is the measured state 0.1 s later, stretch4_lerobot's `action[t] = state[t+3]` at 30 fps,
 so the policy learns where the operator was taking the robot, not where it already is.
 
+**Quest teleop is Hello Robot's.** Their stretch_quest_dex_teleop already does the clutched
+1:1 gripper following, the IK over lift, arm, base turning and wrist, and joystick driving,
+so we use it as is rather than keep a second one. Against our first design it has no stow
+button that switches to a driving mode (releasing the grip does that), and it reaches
+sideways by turning the base, not strafing. It talks to `stretch4_body` directly, not through
+`stretch_driver`, so recording watches it the same way as the gamepad.
+
 ## Two rules plugin discovery depends on
 
 - **The package name starts with `lerobot_robot_`.** LeRobot imports every

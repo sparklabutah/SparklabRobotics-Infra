@@ -2,6 +2,7 @@
 
 ``--robot.type=stretch4``: joints, base velocity and cameras, read off the drivers; it never commands.
 ``--teleop.type=stretch_gamepad``: the gamepad on the robot, which drives it through stretch_driver.
+``--teleop.type=stretch_quest``: Hello Robot's stretch_quest_dex_teleop on the robot, which drives it directly.
 
 Run from the Jazzy env; ``scripts/stretch_record.sh`` sets up the Zenoh client. The robot's side is in the README.
 """
@@ -244,3 +245,19 @@ class StretchGamepad(Teleoperator):
 
     def send_feedback(self, feedback: dict) -> None:
         pass
+
+
+@TeleoperatorConfig.register_subclass("stretch_quest")
+@dataclass
+class StretchQuestConfig(TeleoperatorConfig):
+    pass
+
+
+class StretchQuest(StretchGamepad):
+    """Hello Robot's stretch_quest_dex_teleop on the robot. It is not on ROS, so there is nothing to check."""
+
+    config_class = StretchQuestConfig
+    name = "stretch_quest"
+
+    def connect(self, calibrate: bool = True) -> None:
+        self._connected = True

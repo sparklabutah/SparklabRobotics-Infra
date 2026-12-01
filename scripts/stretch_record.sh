@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Record Stretch 4 driven by its own gamepad: space starts/ends each episode, r discards it, q quits.
-# From the sparklab-jazzy env with install-jazzy sourced; the robot's side is in lerobot_robot_sparklab's README.
+# Record Stretch 4 driven by its gamepad, or by the Quest with TELEOP=stretch_quest: space starts/ends each
+# episode, r discards it, q quits. From the sparklab-jazzy env with install-jazzy sourced; the robot's side is
+# in lerobot_robot_sparklab's README.
 #
-#   STRETCH=<robot-ip> ./scripts/stretch_record.sh [extra flags for record_manual]
+#   STRETCH=<robot-ip> TELEOP=stretch_quest ./scripts/stretch_record.sh [extra flags for record_manual]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -12,7 +13,7 @@ export ZENOH_CONFIG_OVERRIDE="mode=\"client\";connect/endpoints=[\"tcp/${STRETCH
 
 exec ros2 run lerobot_robot_sparklab record_manual \
     --robot.type=stretch4 \
-    --teleop.type=stretch_gamepad \
+    --teleop.type="${TELEOP:-stretch_gamepad}" \
     --log_xr=false \
     --control_hz=30 \
     --dataset.repo_id=minhphd/stretch \

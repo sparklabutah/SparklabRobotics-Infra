@@ -10,6 +10,7 @@ built and sourced, every `lerobot-*` command understands:
 --teleop.type=bi_gello            what the GELLO nodes command, to record them
 --robot.type=stretch4             Stretch 4, from the Jazzy env
 --teleop.type=stretch_gamepad     Stretch's own gamepad, to record it
+--teleop.type=stretch_quest       Hello Robot's Quest teleop on the Stretch, to record it
 ```
 
 ```mermaid
@@ -33,7 +34,7 @@ flowchart LR
 lerobot_robot_sparklab/follower.py       the real robot
 lerobot_robot_sparklab/teleoperator.py   the Quest, and GELLO for recording
 lerobot_robot_sparklab/sim_follower.py   the Isaac twin
-lerobot_robot_sparklab/stretch.py        Stretch 4 and its gamepad
+lerobot_robot_sparklab/stretch.py        Stretch 4, its gamepad and Quest teleop
 lerobot_robot_sparklab/record_manual.py  record a dataset, episodes started and ended by hand
 lerobot_robot_sparklab/gaze.py           the Aria wearer's gaze columns, for --gaze=true
 lerobot_robot_sparklab/rollout/          run a policy you can retarget while it runs
@@ -84,7 +85,7 @@ layout to build, and makes the gaze and no-gaze sets afterwards.
 
 ## Stretch 4
 
-`stretch4` and `stretch_gamepad` run from the `sparklab-jazzy` env (see the
+`stretch4`, `stretch_gamepad` and `stretch_quest` run from the `sparklab-jazzy` env (see the
 [top README](../../README.md#stretch-4-the-jazzy-env)), as a Zenoh client of the robot's
 router; `scripts/stretch_record.sh` sets that up (`STRETCH=<robot-ip>`).
 
@@ -94,8 +95,7 @@ router; `scripts/stretch_record.sh` sets that up (`STRETCH=<robot-ip>`).
   It is the scene `--robot.observation_delay_s` (0.3 s) before the newest joint state, each
   camera's frame the one captured nearest that instant, by the robot's own stamps.
 - **Action:** the same keys, the joints and base `--robot.action_lookahead_s` (0.1 s) after
-  the observation. Nothing is commanded: the gamepad drives the robot through
-  `stretch_driver`. See [`DESIGN.md`](../../DESIGN.md#stretch-4).
+  the observation. Nothing is commanded: the gamepad or the Quest drives the robot. See [`DESIGN.md`](../../DESIGN.md#stretch-4).
 - **Safety:** it raises on joint states, odometry or images that arrived over 0.5 s ago.
 
 On the robot (`ssh stretch4`), each in its own terminal, with the gamepad's dongle in the robot:
@@ -110,6 +110,22 @@ ros2 run stretch_core remote_gamepad
 Start the head cameras once the gripper camera is up: started together, the head's
 failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 [Recording](#recording-record_manual).
+
+### With the Quest
+
+Hello Robot's [stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop)
+drives the robot: hold the side grip and the gripper follows your hand; release it and the
+joystick drives the base; A and B close and open the gripper. Install it on the robot as its
+README's Install and Quest Dex Teleop Setup sections say. Then, on the robot, start the
+driver and cameras as above (no `remote_gamepad`) and
+
+```bash
+cd ~/repos/stretch4_quest_teleop && python3 stretch_quest_dex_teleop.py
+```
+
+and on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`. Its README says to stop
+`stretch_driver` first; whether the two can run together is untested, and `stretch4` needs
+the driver's joint states.
 
 ## More
 
