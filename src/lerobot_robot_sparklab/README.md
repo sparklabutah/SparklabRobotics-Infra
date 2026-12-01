@@ -120,15 +120,15 @@ starts everything: `scp scripts/stretch_quest_teleop.py scripts/stretch_quest_ro
 
 | | |
 |---|---|
-| A | stow / unstow the arm (stow only with the grip released) |
-| stowed: left stick | drive the base forward/back and sideways |
-| stowed: right stick | turn the base |
-| unstowed: grip | hold to make the gripper follow your hand: base (translating, heading held), lift, arm, wrist |
+| A | switch between navigation and end-effector modes; nothing moves on the switch |
+| navigation: left stick | drive the base forward/back and sideways |
+| navigation: right stick | turn the base |
+| end effector: grip | hold to make the gripper follow your hand: base (translating, heading held), lift, arm, wrist |
 | trigger | the gripper's opening: released open, pressed fully closed |
 
 Hand motion is in the room, with "ahead" the way you face when you press grip. It starts in
-the stowed mode, wherever the arm is; unstowing raises the lift to 0.9 m, then straightens the
-arm and wrist. It stops everything when the Quest or the joint states go quiet for 0.3 s.
+navigation mode. It stops everything when the Quest or the joint states go quiet for 0.3 s, or
+the robot is runstopped.
 
 On the desktop, from the Jazzy env:
 

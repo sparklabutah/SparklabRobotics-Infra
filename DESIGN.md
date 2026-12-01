@@ -871,7 +871,8 @@ solves all eight joints for a 6-D gripper twist (`hierarchical_differential_ik`)
 secondary task, holding the base heading: without it a sideways reach is half strafe, half
 turn, and a gripper yaw swings the base round; with it sideways is a strafe and yaw is the
 wrist. Their `nullspace_base_control` holds the base's position instead, which made sideways a
-turn again. Their `task_space_controller` node solves position only.
+turn again. Their `task_space_controller` node solves position only. A stow on A (`stretch_driver`'s
+routine, then a ready pose on unstow) was tried and dropped for a plain mode switch.
 
 It runs on the robot and commands through `stretch_driver` (navigation mode, the one taking
 both `joint_vel` and `cmd_vel`), so recording reads the driver's joint states as with the

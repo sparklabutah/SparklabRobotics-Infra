@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Quest teleop for Stretch 4, beside stretch_driver in navigation mode, reading the Quest from sparklab_quest's bridge.
 
-A stows or unstows the arm. Stowed, the left stick drives the base and the right stick turns it. Unstowed, while
-grip is held the gripper follows the right controller: Hello Robot's stretch4_kinematics solves the whole body,
-the base translating as needed with its heading held. The trigger sets the gripper in either mode: open at rest,
-closed when pressed fully. The bridge runs on the desktop (scripts/stretch_quest_bridge.sh). On the robot:
+A switches between navigation and end-effector modes; nothing moves on the switch. In navigation the left stick
+drives the base and the right stick turns it. In end-effector mode, while grip is held the gripper follows the
+right controller: Hello Robot's stretch4_kinematics solves the whole body, the base translating as needed with its
+heading held. The trigger sets the gripper in either mode: open at rest, closed when pressed fully. The bridge
+runs on the desktop (scripts/stretch_quest_bridge.sh). On the robot:
 
     python3 ~/stretch_quest_teleop.py
 """
@@ -19,10 +20,10 @@ from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.srv import GetParameters
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import JointState, Joy
-from std_srvs.srv import Trigger
+from std_msgs.msg import Bool
 from stretch4_kinematics.kinematic_models.tool_frame_kinematics import ToolFrameKinematics
 from stretch4_kinematics.state.joint_positions import StretchJointPositions
 
@@ -35,10 +36,6 @@ MAX_LINEAR, MAX_ANGULAR = 0.25, 1.5  # gripper twist caps, m/s and rad/s
 JOINT_CAPS = np.array([0.3, 0.3, 1.0, 0.3, 0.3, 2.0, 2.0, 2.0])
 DRIVE_SPEED, TURN_SPEED, STICK_DEADZONE = 0.3, 1.2, 0.15
 GRIPPER_GAIN, GRIPPER_SPEED, GRIPPER_DEADBAND = 5.0, 1.0, 0.01
-# Unstowing: the lift first, to swing the wrist out clear of the base.
-READY = ({"lift_joint": 0.9}, {"arm_joint": 0.05, "wrist_yaw_joint": 0.0, "wrist_pitch_joint": 0.0,
-                               "wrist_roll_joint": 0.0})
-READY_TOLERANCE, READY_GAIN = 0.03, 2.0
 ARM_JOINTS = ("lift_joint", "arm_joint", "wrist_yaw_joint", "wrist_pitch_joint", "wrist_roll_joint")
 ARM_STAGES = ("arm_l1_joint", "arm_l2_joint", "arm_l3_joint", "arm_l4_joint")
 # sparklab_quest.buttons' indices; that package is not on the robot.
@@ -47,6 +44,8 @@ TRIGGER, GRIP, A, STICK_X, STICK_Y = 0, 1, 4, 10, 11
 QUEST_TO_BASE = np.array([[0.0, 0.0, -1.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
 # A secondary task holding the base heading, so the base strafes rather than turns to reach sideways.
 HOLD_HEADING = np.eye(8)[2:3]
+MODES = {"nav": "Navigation: the left stick drives, the right stick turns. A switches.",
+         "ee": "End effector: hold grip to move the gripper. A switches."}
 
 
 def _rz(a: float) -> np.ndarray:
@@ -105,12 +104,12 @@ def follow(kin: ToolFrameKinematics, q: StretchJointPositions, latch: tuple, han
 
 
 class QuestTeleop(Node):
-    """Modes: "stowed", "unstowing", "unstowed", "stowing" (stretch_driver's routine runs; the node stays quiet)."""
+    """Modes: "nav" and "ee", switched by A."""
 
     def __init__(self) -> None:
         super().__init__("stretch_quest_teleop")
         self.kin = ToolFrameKinematics()
-        self.mode = "stowed"
+        self.mode = "nav"
         self._msgs: dict[str, object] = {}
         self._arrived: dict[str, float] = {}
         for topic, kind in (("/joint_states", JointState), ("/wheel_odom", Odometry),
@@ -119,20 +118,27 @@ class QuestTeleop(Node):
             self.create_subscription(kind, topic, lambda m, t=topic: self._on(t, m), qos_profile_sensor_data)
         self._joint_vel = self.create_publisher(JointJog, "/joint_vel", 1)
         self._cmd_vel = self.create_publisher(Twist, "/cmd_vel", 1)
-        self._stow = self.create_client(Trigger, "/stow_the_robot")
+        self._runstopped = False
+        self.create_subscription(Bool, "/is_runstopped", self._on_runstop,
+                                 QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self._latch = None
         self._moving = self._a_was = False
-        self._ready_stage = 0
         self._gripper_range: tuple[float, float] | None = None
         params = self.create_client(GetParameters, "/stretch_driver/get_parameters")
         params.call_async(GetParameters.Request(names=["tool_info.urdf_range"])).add_done_callback(
             lambda f: setattr(self, "_gripper_range", tuple(f.result().values[0].double_array_value)))
         self.create_timer(1.0 / RATE_HZ, self._tick)
-        self.get_logger().info("Stowed: the sticks drive. A unstows.")
+        self.get_logger().info(MODES[self.mode])
 
     def _on(self, topic: str, msg) -> None:
         self._msgs[topic] = msg
         self._arrived[topic] = time.monotonic()
+
+    def _on_runstop(self, msg: Bool) -> None:
+        if msg.data != self._runstopped:
+            self._runstopped = msg.data
+            self.get_logger().warning("Runstopped: twist the runstop button on the head to release it."
+                                      if msg.data else "Runstop released.")
 
     def _fresh(self, *topics: str) -> bool:
         now = time.monotonic()
@@ -179,9 +185,8 @@ class QuestTeleop(Node):
         return float(np.clip(GRIPPER_GAIN * error, -GRIPPER_SPEED, GRIPPER_SPEED))
 
     def _tick(self) -> None:
-        if self.mode == "stowing":
-            return
-        if not self._fresh("/joint_states", "/wheel_odom", "/quest/right/pose", "/quest/right/joy"):
+        if self._runstopped or not self._fresh("/joint_states", "/wheel_odom", "/quest/right/pose",
+                                                "/quest/right/joy"):
             self._latch = None
             self.stop()
             return
@@ -192,18 +197,14 @@ class QuestTeleop(Node):
         q, named = self._joints()
         gripper = self._gripper(joy, named["gripper_joint"])
 
-        if self.mode == "stowed" and a_pressed:
-            self.mode, self._ready_stage = "unstowing", 0
-            self.get_logger().info("Unstowing ...")
-        if self.mode == "stowed":
+        if a_pressed:
+            self.mode, self._latch = ("ee" if self.mode == "nav" else "nav"), None
+            self.get_logger().info(MODES[self.mode])
+        if self.mode == "nav":
             left = self._msgs.get("/quest/left/joy")
             base = np.array([-_stick(left, STICK_Y) * DRIVE_SPEED, -_stick(left, STICK_X) * DRIVE_SPEED,
                              -_stick(joy, STICK_X) * TURN_SPEED])
             self._send(np.zeros(5), gripper, base)
-        elif self.mode == "unstowing":
-            self._unstow(named, gripper)
-        elif a_pressed and not grip:
-            self._start_stow()
         else:
             if not grip:
                 self._latch = None
@@ -214,30 +215,6 @@ class QuestTeleop(Node):
                 self._latch = (_pose(self._msgs["/quest/right/pose"]), self.kin.forward(q, FRAME).copy(), W)
             v = follow(self.kin, q, self._latch, _pose(self._msgs["/quest/right/pose"])) if grip else np.zeros(8)
             self._send(v[3:], gripper, v[:3])
-
-    def _unstow(self, named: dict[str, float], gripper: float) -> None:
-        error = np.array([READY[self._ready_stage].get(j, named[j]) - named[j] for j in ARM_JOINTS])
-        if np.all(np.abs(error) < READY_TOLERANCE):
-            self._ready_stage += 1
-            if self._ready_stage == len(READY):
-                self.mode = "unstowed"
-                self.get_logger().info("Unstowed: hold grip to move the gripper. A stows.")
-            self._send(np.zeros(5), gripper, np.zeros(3))
-            return
-        self._send(np.clip(READY_GAIN * error, -JOINT_CAPS[3:], JOINT_CAPS[3:]), gripper, np.zeros(3))
-
-    def _start_stow(self) -> None:
-        self.stop()
-        self.mode = "stowing"
-        self.get_logger().info("Stowing ...")
-
-        def done(future) -> None:
-            result = future.result()
-            self.mode = "stowed" if result.success else "unstowed"
-            self.get_logger().info("Stowed: the sticks drive. A unstows." if result.success else
-                                   f"Stow failed: {result.message}")
-
-        self._stow.call_async(Trigger.Request()).add_done_callback(done)
 
 
 def main() -> None:
