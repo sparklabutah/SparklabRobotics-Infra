@@ -862,29 +862,26 @@ and the base never appears on `/cmd_vel`, so there is no command to read back. T
 is the measured state 0.1 s later, stretch4_lerobot's `action[t] = state[t+3]` at 30 fps,
 so the policy learns where the operator was taking the robot, not where it already is.
 
-**Quest teleop: our controls, Hello Robot's motion.** Their stretch_quest_dex_teleop moves
-smoothly but its controls did not suit us: no stow, the gripper on A/B, one stick for the
-base. `scripts/stretch_quest_teleop.py` is our own loop over their pieces: the clutch
-(`PoseTarget`), the goal (`GoalState`) and `GripperToGoal` (Dex Teleop's IK, filtering and
-commanding), with their grip-latch anchoring copied as is. Each unstow builds a fresh
-`GripperToGoal`, whose constructor moves the arm to Dex Teleop's start pose, so nothing from
-before a stow carries over; reusing one across a stow would have pulled the arm back to where
-it was at the next grip. Their IK reaches sideways by turning the base, not strafing. The
-loop talks to `stretch4_body` directly, and Hello Robot's README requires `stretch_driver`
-stopped: the driver pushes a command every cycle. `scripts/stretch_state.py` stands in for
-its `/joint_states` and `/wheel_odom`, built by `stretch_core`'s own command groups so the
-units match gamepad recordings. It only pulls status, which takes no lease;
-stretch4_lerobot's observe mode records beside the teleops the same way.
+**Quest teleop: our controls on Hello Robot's whole-body IK.** Hello Robot's
+stretch_quest_dex_teleop moved smoothly but had no stow, put the gripper on buttons and drove
+the base with one stick, and its Dex Teleop IK only turns the base, never translates it, so
+the gripper could not follow the hand sideways. `stretch4_kinematics`, on the robot already,
+solves all eight joints for a 6-D gripper twist (`hierarchical_differential_ik`).
+`scripts/stretch_quest_teleop.py` turns the clutched pose error into that twist and adds one
+secondary task, holding the base heading: without it a sideways reach is half strafe, half
+turn, and a gripper yaw swings the base round; with it sideways is a strafe and yaw is the
+wrist. Their `nullspace_base_control` holds the base's position instead, which made sideways a
+turn again. Their `task_space_controller` node solves position only.
 
-**The Quest reaches it through our bridge, not oculus_reader.** Hello Robot's script reads
-the controller with oculus_reader: an app sideloaded onto the headset, read over adb, which
-needs Developer Mode and re-enabling wireless adb over USB after every headset reboot. Our
-bridge is a web page with nothing installed. `RosHeadsetLink` subclasses their
-`HeadsetLink`, keeping its link-state logic, and hands their code what oculus_reader's app
-sends: the right controller's grip pose relative to the headset, `head⁻¹ · controller`, and
-the buttons by oculus_reader's names, with the sticks' y flipped (WebXR's is -1 forward).
-Our page reports the grip pose shifted back to the wrist pivot, so twisting the hand moves
-the gripper's position less than with their app.
+It runs on the robot and commands through `stretch_driver` (navigation mode, the one taking
+both `joint_vel` and `cmd_vel`), so recording reads the driver's joint states as with the
+gamepad. The driver has no velocity timeout, so the node sends zeros itself when the Quest or
+the joint states go quiet. Hand motion is in the room frame, "ahead" taken from the headset's
+heading at each grip; Hello Robot's head-relative poses moved the gripper when you turned
+your head.
+
+`forward()` returns pinocchio's frame buffer, which the next call overwrites: a latched
+gripper pose kept without `.copy()` moved with the robot, and the gripper never settled.
 
 ## Two rules plugin discovery depends on
 

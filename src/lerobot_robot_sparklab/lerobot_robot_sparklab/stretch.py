@@ -46,8 +46,8 @@ CAMERAS = {
     # The head streams its full 4032x3040 sensor at 10 Hz; a quarter-size decode is several times faster.
     "head": ("/cameras_head/center/image_raw/compressed", (480, 640, 3), cv2.IMREAD_REDUCED_COLOR_4),
 }
-START_HINT = ("On the robot: the cameras' launches, then for the gamepad stretch_driver (mode:=teleop) and "
-              "remote_gamepad, or for the Quest stretch_state.py. See lerobot_robot_sparklab's README.")
+START_HINT = ("On the robot: stretch_driver (mode:=teleop for the gamepad, navigation for the Quest), the cameras' "
+              "launches, and remote_gamepad or stretch_quest_teleop.py. See lerobot_robot_sparklab's README.")
 
 
 def _stamp(msg) -> float:

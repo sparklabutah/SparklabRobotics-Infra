@@ -9,9 +9,8 @@ and the workspace sourced.
 | `record_manual.sh` | record a dataset; Space or B/Y starts and ends episodes |
 | `record.sh` | record a dataset with fixed-length episodes (`lerobot-record`) |
 | `stretch_record.sh` | record Stretch 4 driven by its gamepad, or the Quest with `TELEOP=stretch_quest` ([setup](../src/lerobot_robot_sparklab/README.md#stretch-4)) |
-| `stretch_state.py` | on the robot: `/joint_states` and `/wheel_odom` without `stretch_driver`, for recording the Quest ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
 | `stretch_quest_bridge.sh` | the Quest bridge as a Zenoh client of Stretch 4 ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
-| `stretch_quest_teleop.py` | on the robot: Quest teleop (A stows; sticks drive; grip follows the hand), on Hello Robot's motion code ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
+| `stretch_quest_teleop.py` | on the robot: Quest teleop (A stows; sticks drive; grip moves the gripper, whole body) through `stretch_driver` ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
 | `harness.sh` | web page + AI agent in front of a running policy |
 | `make_certs.sh` | the HTTPS certificate the headset needs |
 | `can_health.sh` | check the CAN bus when an arm stops responding |

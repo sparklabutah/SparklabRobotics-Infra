@@ -114,22 +114,21 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 ### With the Quest
 
 `scripts/stretch_quest_teleop.py` drives the robot from the Quest, through our
-[bridge](../sparklab_quest/README.md) and Hello Robot's
-[stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop) motion code
-(Dex Teleop's IK). On the robot that repo is in `~/repos/stretch4_quest_teleop`, with its venv
-(`urchin`, `numba`) in `.venv`; copy our two scripts over once:
-`scp scripts/stretch_state.py scripts/stretch_quest_teleop.py stretch4:~/`.
+[bridge](../sparklab_quest/README.md), `stretch_driver` and Hello Robot's `stretch4_kinematics`
+(whole-body differential IK, already on the robot). Copy it over once:
+`scp scripts/stretch_quest_teleop.py stretch4:~/`.
 
 | | |
 |---|---|
 | A | stow / unstow the arm (stow only with the grip released) |
 | stowed: left stick | drive the base forward/back and sideways |
 | stowed: right stick | turn the base |
-| unstowed: grip | hold to make the gripper follow your hand: lift, arm, base turn, wrist |
-| trigger / B | close / open the gripper, while held |
+| unstowed: grip | hold to make the gripper follow your hand: base (translating, heading held), lift, arm, wrist |
+| trigger | the gripper's opening: released open, pressed fully closed |
 
-It starts in the stowed mode, wherever the arm is. Unstowing moves the arm to Dex Teleop's start pose (lift about 0.95 m).
-`--speed fast` and a higher `--rate` (15 Hz by default) make the arm and wrist faster.
+Hand motion is in the room, with "ahead" the way you face when you press grip. It starts in
+the stowed mode, wherever the arm is; unstowing raises the lift to 0.9 m, then straightens the
+arm and wrist. It stops everything when the Quest or the joint states go quiet for 0.3 s.
 
 On the desktop, from the Jazzy env:
 
@@ -137,17 +136,15 @@ On the desktop, from the Jazzy env:
 ./scripts/stretch_quest_bridge.sh   # then open https://<desktop>:8443/ in the Quest and enter VR
 ```
 
-As Hello Robot's README says, `stretch_driver` must not be running. On the robot, each in its
-own terminal:
+On the robot, homed, each in its own terminal:
 
 ```bash
+ros2 launch stretch_core stretch_driver.launch.py mode:=navigation
 ros2 launch stretch_core gripper_camera.launch.py
 ros2 launch stretch_core luxonis.launch.py use_center:=true use_left:=true use_right:=true
-python3 ~/stretch_state.py   # /joint_states and /wheel_odom in stretch_driver's place; never commands
-~/repos/stretch4_quest_teleop/.venv/bin/python ~/stretch_quest_teleop.py
+python3 ~/stretch_quest_teleop.py
 ```
 
-The robot must be homed (`stretch_robot_home`) with its server up (`stretch_body_server --launch`).
 Then on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`.
 
 ## More
