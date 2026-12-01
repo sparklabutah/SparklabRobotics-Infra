@@ -10,7 +10,7 @@ built and sourced, every `lerobot-*` command understands:
 --teleop.type=bi_gello            what the GELLO nodes command, to record them
 --robot.type=stretch4             Stretch 4, from the Jazzy env
 --teleop.type=stretch_gamepad     Stretch's own gamepad, to record it
---teleop.type=stretch_quest       Hello Robot's Quest teleop on the Stretch, to record it
+--teleop.type=stretch_quest       the Stretch's Quest teleop (scripts/stretch_quest_teleop.py), to record it
 ```
 
 ```mermaid
@@ -113,13 +113,23 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 
 ### With the Quest
 
-Hello Robot's [stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop)
-(`stretch_quest_dex_teleop.py`) drives the robot: hold the side grip and the gripper follows
-your hand; release it and the joystick drives the base; A and B close and open the gripper.
-It reads the Quest from our [bridge](../sparklab_quest/README.md) instead of its own headset
-app, through `scripts/stretch_quest_teleop.py`. On the robot it is in
-`~/repos/stretch4_quest_teleop`, with its venv in `.venv`; copy our two scripts over once:
+`scripts/stretch_quest_teleop.py` drives the robot from the Quest, through our
+[bridge](../sparklab_quest/README.md) and Hello Robot's
+[stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop) motion code
+(Dex Teleop's IK). On the robot that repo is in `~/repos/stretch4_quest_teleop`, with its venv
+(`urchin`, `numba`) in `.venv`; copy our two scripts over once:
 `scp scripts/stretch_state.py scripts/stretch_quest_teleop.py stretch4:~/`.
+
+| | |
+|---|---|
+| A | stow / unstow the arm (stow only with the grip released) |
+| stowed: left stick | drive the base forward/back and sideways |
+| stowed: right stick | turn the base |
+| unstowed: grip | hold to make the gripper follow your hand: lift, arm, base turn, wrist |
+| unstowed: trigger / B | close / open the gripper, while held |
+
+It starts in the stowed mode, wherever the arm is. Unstowing moves the arm to Dex Teleop's start pose (lift about 0.95 m).
+`--speed fast` and a higher `--rate` (15 Hz by default) make the arm and wrist faster.
 
 On the desktop, from the Jazzy env:
 
@@ -137,8 +147,8 @@ python3 ~/stretch_state.py   # /joint_states and /wheel_odom in stretch_driver's
 ~/repos/stretch4_quest_teleop/.venv/bin/python ~/stretch_quest_teleop.py
 ```
 
-`--dry-run` on the last runs everything but never touches the robot. Then on the desktop
-`TELEOP=stretch_quest ./scripts/stretch_record.sh`.
+The robot must be homed (`stretch_robot_home`) with its server up (`stretch_body_server --launch`).
+Then on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`.
 
 ## More
 

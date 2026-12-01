@@ -6,7 +6,7 @@
     --teleop.type=bi_gello            what the sparklab_gello nodes command, for recording
     --robot.type=stretch4             Stretch 4, watched over Zenoh (the Jazzy env)
     --teleop.type=stretch_gamepad     Stretch's own gamepad, for recording
-    --teleop.type=stretch_quest       Hello Robot's Quest teleop on the Stretch, for recording
+    --teleop.type=stretch_quest       the Stretch's Quest teleop (scripts/stretch_quest_teleop.py), for recording
 
 The ``lerobot_robot_`` distribution prefix and these re-exports are both
 load-bearing for plugin discovery — see DESIGN.md before changing either.

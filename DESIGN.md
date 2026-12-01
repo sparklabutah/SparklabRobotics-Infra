@@ -862,24 +862,27 @@ and the base never appears on `/cmd_vel`, so there is no command to read back. T
 is the measured state 0.1 s later, stretch4_lerobot's `action[t] = state[t+3]` at 30 fps,
 so the policy learns where the operator was taking the robot, not where it already is.
 
-**Quest teleop is Hello Robot's.** Their stretch_quest_dex_teleop already does the clutched
-1:1 gripper following, the IK over lift, arm, base turning and wrist, and joystick driving,
-so we use it as is rather than keep a second one. Against our first design it has no stow
-button that switches to a driving mode (releasing the grip does that), and it reaches
-sideways by turning the base, not strafing. It talks to `stretch4_body` directly, not through
-`stretch_driver`, and its README requires `stretch_driver` stopped: the driver pushes a command
-every cycle. `scripts/stretch_state.py` stands in for the driver's `/joint_states` and
-`/wheel_odom`, built by `stretch_core`'s own command groups so the units match gamepad
-recordings. It only pulls status, which takes no lease; stretch4_lerobot's observe mode
-records beside the teleops the same way.
+**Quest teleop: our controls, Hello Robot's motion.** Their stretch_quest_dex_teleop moves
+smoothly but its controls did not suit us: no stow, the gripper on A/B, one stick for the
+base. `scripts/stretch_quest_teleop.py` is our own loop over their pieces: the clutch
+(`PoseTarget`), the goal (`GoalState`) and `GripperToGoal` (Dex Teleop's IK, filtering and
+commanding), with their grip-latch anchoring copied as is. Each unstow builds a fresh
+`GripperToGoal`, whose constructor moves the arm to Dex Teleop's start pose, so nothing from
+before a stow carries over; reusing one across a stow would have pulled the arm back to where
+it was at the next grip. Their IK reaches sideways by turning the base, not strafing. The
+loop talks to `stretch4_body` directly, and Hello Robot's README requires `stretch_driver`
+stopped: the driver pushes a command every cycle. `scripts/stretch_state.py` stands in for
+its `/joint_states` and `/wheel_odom`, built by `stretch_core`'s own command groups so the
+units match gamepad recordings. It only pulls status, which takes no lease;
+stretch4_lerobot's observe mode records beside the teleops the same way.
 
-**The Quest reaches Hello Robot's teleop through our bridge.** Their script reads the
-controller with oculus_reader: an app sideloaded onto the headset, read over adb, which needs
-Developer Mode and re-enabling wireless adb over USB after every headset reboot. Our bridge
-is a web page with nothing installed. `scripts/stretch_quest_teleop.py` subclasses their
+**The Quest reaches it through our bridge, not oculus_reader.** Hello Robot's script reads
+the controller with oculus_reader: an app sideloaded onto the headset, read over adb, which
+needs Developer Mode and re-enabling wireless adb over USB after every headset reboot. Our
+bridge is a web page with nothing installed. `RosHeadsetLink` subclasses their
 `HeadsetLink`, keeping its link-state logic, and hands their code what oculus_reader's app
 sends: the right controller's grip pose relative to the headset, `head⁻¹ · controller`, and
-the buttons by oculus_reader's names, with the stick's y flipped (WebXR's is -1 forward).
+the buttons by oculus_reader's names, with the sticks' y flipped (WebXR's is -1 forward).
 Our page reports the grip pose shifted back to the wrist pivot, so twisting the hand moves
 the gripper's position less than with their app.
 
