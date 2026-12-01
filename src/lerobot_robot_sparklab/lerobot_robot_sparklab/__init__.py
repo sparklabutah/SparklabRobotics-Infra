@@ -4,6 +4,8 @@
     --robot.type=yam_ultra_sim        the Isaac twin, over HTTP
     --teleop.type=bi_quest_teleop     Quest teleop, via the sparklab_quest bridge
     --teleop.type=bi_gello            what the sparklab_gello nodes command, for recording
+    --robot.type=stretch4             Stretch 4, watched over Zenoh (the Jazzy env)
+    --teleop.type=stretch_gamepad     Stretch's own gamepad, for recording
 
 The ``lerobot_robot_`` distribution prefix and these re-exports are both
 load-bearing for plugin discovery — see DESIGN.md before changing either.
@@ -11,9 +13,10 @@ load-bearing for plugin discovery — see DESIGN.md before changing either.
 
 from .follower import YamUltraFollower, YamUltraFollowerConfig
 from .sim_follower import YamUltraSim, YamUltraSimConfig
+from .stretch import Stretch4, Stretch4Config, StretchGamepad, StretchGamepadConfig
 from .teleoperator import (BiGelloTeleoperator, BiGelloTeleoperatorConfig, BiQuestTeleoperator,
                            BiQuestTeleoperatorConfig)
 
 __all__ = ["BiGelloTeleoperator", "BiGelloTeleoperatorConfig", "BiQuestTeleoperator",
-           "BiQuestTeleoperatorConfig", "YamUltraFollower", "YamUltraFollowerConfig", "YamUltraSim",
-           "YamUltraSimConfig"]
+           "BiQuestTeleoperatorConfig", "Stretch4", "Stretch4Config", "StretchGamepad", "StretchGamepadConfig",
+           "YamUltraFollower", "YamUltraFollowerConfig", "YamUltraSim", "YamUltraSimConfig"]

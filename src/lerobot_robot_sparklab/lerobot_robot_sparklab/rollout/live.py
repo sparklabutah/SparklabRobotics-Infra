@@ -200,6 +200,7 @@ def build_strategy_class():
     """
     from lerobot.rollout.strategies.base import BaseStrategy
     from lerobot.rollout.strategies.core import send_next_action
+    from lerobot.utils.cycle_timer import CycleTimer
     from lerobot.utils.robot_utils import precise_sleep
 
     class InteractiveStrategy(BaseStrategy):
@@ -222,7 +223,7 @@ def build_strategy_class():
             Also releases a hold — submitting a task is the operator saying go.
             """
             engine = self._engine
-            engine._task = task
+            engine.set_task(task)
             # Without this the queued chunk from the previous prompt keeps
             # playing; see the module docstring.
             engine.reset()
@@ -406,15 +407,17 @@ def build_strategy_class():
             interpolator = self._interpolator
             control = self.control
 
-            control_interval = interpolator.get_control_interval(cfg.fps)
+            timer = CycleTimer(cfg.fps, interpolator.multiplier, records_data=False,
+                               report=ctx.runtime.cadence_report)
             start_time = time.perf_counter()
             engine.resume()
 
             with control._lock:
-                control.task = engine._task
-            logger.info("interactive loop started -- task %r", engine._task)
+                control.task = engine.task
+            logger.info("interactive loop started -- task %r", engine.task)
 
             while not ctx.runtime.shutdown_event.is_set():
+                timer.tick(new_cycle=interpolator.needs_new_action())
                 loop_start = time.perf_counter()
 
                 if not self.apply_commands(ctx):
@@ -432,26 +435,19 @@ def build_strategy_class():
                 self.channel.publish(obs)
 
                 if not control.stepping:
-                    if (rest := control_interval - (time.perf_counter() - loop_start)) > 0:
-                        precise_sleep(rest)
+                    timer.wait()
                     continue
 
                 obs_processed = self._process_observation_and_notify(ctx.processors, obs)
-                if self._handle_warmup(cfg.use_torch_compile, loop_start, control_interval):
+                if self._handle_warmup(cfg.use_torch_compile, timer):
                     continue
 
-                action_dict = send_next_action(obs_processed, obs, ctx, interpolator)
-                self._log_telemetry(obs_processed, action_dict, ctx.runtime)
+                step = send_next_action(obs_processed, obs, ctx, interpolator, timer)
+                self._log_telemetry(obs_processed, step, ctx.runtime)
                 with control._lock:
                     control.ticks += 1
 
-                dt = time.perf_counter() - loop_start
-                if (rest := control_interval - dt) > 0:
-                    precise_sleep(rest)
-                else:
-                    logger.warning(
-                        "loop running slower (%.1f Hz) than target %.0f Hz",
-                        1 / dt, cfg.fps)
+                timer.wait()
 
     return InteractiveStrategy
 
@@ -465,7 +461,8 @@ def _extract_own_flags(argv: list[str]) -> tuple[dict, list[str]]:
     """
     own = {"--home": ("home", float),
            "--home-duration": ("home_duration", float),
-           "--publish-every": ("publish_every", int)}
+           "--publish-every": ("publish_every", int),
+           "--start-held": ("start_held", lambda v: v.lower() in ("1", "true"))}
     out, rest, i = {}, [], 0
     while i < len(argv):
         tok = argv[i]
@@ -518,6 +515,7 @@ def main() -> int:
         control = Control(
             home_pos=own.get("home", DEFAULT_HOME),
             home_duration_s=own.get("home_duration", Control.home_duration_s),
+            held=own.get("start_held", False),
         )
         ros.init()
         channel = RolloutNode(control, max(1, int(own.get("publish_every", 1))))

@@ -834,6 +834,34 @@ node publishes its command topics, so `--robot.command_arms=false` creates none.
 armed GELLO node keeps tracking its leader, so once the park ended the arm would chase
 the leader back as fast as the driver's `max_step` allows.
 
+## Stretch 4
+
+**A second env, not Docker.** The Stretch runs ROS 2 Jazzy with rmw_zenoh; Humble cannot
+talk to it. RoboStack builds Jazzy for Python 3.12 too, so `sparklab-jazzy` is the same
+install from another channel, and the LeRobot process joins the robot's Zenoh router as a
+client. Docker would mean passing CAN, USB cameras, Dynamixels, the GPU and X11 into a
+container; kitchen_agent's Jazzy container with a socket link adds a hop per frame.
+rmw_zenoh 0.2.11 (conda) talks to the robot's 0.2.9. Hello Robot's stretch4_lerobot instead
+runs LeRobot on the robot itself, pinned to LeRobot 0.6.
+
+**WiFi carries recording.** Measured 2026-11-30, all at once from the desktop: gripper
+640x400 at 30 Hz (1.8 MB/s), head fisheye 1920x1200 at 30 Hz (9.2 MB/s) and head centre
+4032x3040 at 10 Hz (18.6 MB/s), none dropped; frames arrived about 75-100 ms later than on
+the robot, ±50 ms (clock offset), head centre ~0.2 s after capture. Ping averaged 40 ms,
+max 110 ms. Lowering the head centre's resolution on the robot is the first thing to try
+if the WiFi struggles.
+
+**Observations are taken in the past.** Anchoring each observation on the newest frame
+every camera had tied the whole row to the head's 10 Hz: a 30 fps dataset held each state
+three times. A fixed delay behind the newest joint state (100 Hz) advances every tick, and
+by 0.3 s the head's frame for that instant has arrived. All matching uses the robot's own
+stamps against each other; staleness uses arrival time, as the robot has no NTP.
+
+**Gamepad recording only watches.** In `teleop` mode `stretch_driver` acts on `/joy` itself
+and the base never appears on `/cmd_vel`, so there is no command to read back. The action
+is the measured state 0.1 s later, stretch4_lerobot's `action[t] = state[t+3]` at 30 fps,
+so the policy learns where the operator was taking the robot, not where it already is.
+
 ## Two rules plugin discovery depends on
 
 - **The package name starts with `lerobot_robot_`.** LeRobot imports every

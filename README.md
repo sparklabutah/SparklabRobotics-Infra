@@ -69,7 +69,7 @@ mamba create -n sparklab-ros -c conda-forge -c robostack-humble \
 conda activate sparklab-ros
 conda env config vars set LD_LIBRARY_PATH="$CONDA_PREFIX/lib" && conda activate sparklab-ros
 
-pip install "lerobot[dataset]==0.6.0" mujoco pyrealsense2 fastapi "uvicorn[standard]" aiortc av \
+pip install "lerobot[dataset,transformers-dep]==0.7.0" mujoco pyrealsense2 fastapi "uvicorn[standard]" aiortc av \
     opencv-python-headless pyyaml "setuptools<80" "pytest<8"
 git clone https://github.com/i2rt-robotics/i2rt && pip install -e ./i2rt
 pip install "lerobot_teleoperator_yamactiveleader @ git+https://github.com/uynitsuj/lerobot_teleoperator_yamactiveleader@4ed519781152562ba338a8ebcd0e4cd781b3029f"   # GELLO only
@@ -85,6 +85,24 @@ Build once, then source the workspace in every new terminal:
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+### Stretch 4: the Jazzy env
+
+The Stretch runs ROS 2 Jazzy over Zenoh, so its LeRobot side runs from a second env,
+built into `install-jazzy/` next to the Humble build:
+
+```bash
+mamba create -n sparklab-jazzy -c conda-forge -c robostack-jazzy \
+    python=3.12 numpy=2.2 ros-jazzy-ros-base ros-jazzy-rmw-zenoh-cpp colcon-common-extensions \
+    ros-jazzy-foxglove-bridge ros-jazzy-rosbag2-storage-mcap ffmpeg
+conda activate sparklab-jazzy
+CONDA_NO_PLUGINS=true conda env config vars set LD_LIBRARY_PATH="$CONDA_PREFIX/lib" && conda activate sparklab-jazzy
+# then the pip installs above, and i2rt's dependencies (pip install -e ./i2rt)
+colcon --log-base log/jazzy build --symlink-install --build-base build-jazzy --install-base install-jazzy
+source install-jazzy/setup.bash
+```
+
+Activate one env per shell: a `PYTHONPATH` left from the other makes pip and imports cross over.
 
 ## Running
 

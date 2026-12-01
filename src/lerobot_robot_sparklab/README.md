@@ -8,6 +8,8 @@ built and sourced, every `lerobot-*` command understands:
 --robot.type=yam_ultra_sim        the Isaac twin, over HTTP
 --teleop.type=bi_quest_teleop     the Quest headset
 --teleop.type=bi_gello            what the GELLO nodes command, to record them
+--robot.type=stretch4             Stretch 4, from the Jazzy env
+--teleop.type=stretch_gamepad     Stretch's own gamepad, to record it
 ```
 
 ```mermaid
@@ -31,6 +33,7 @@ flowchart LR
 lerobot_robot_sparklab/follower.py       the real robot
 lerobot_robot_sparklab/teleoperator.py   the Quest, and GELLO for recording
 lerobot_robot_sparklab/sim_follower.py   the Isaac twin
+lerobot_robot_sparklab/stretch.py        Stretch 4 and its gamepad
 lerobot_robot_sparklab/record_manual.py  record a dataset, episodes started and ended by hand
 lerobot_robot_sparklab/gaze.py           the Aria wearer's gaze columns, for --gaze=true
 lerobot_robot_sparklab/rollout/          run a policy you can retarget while it runs
@@ -78,6 +81,35 @@ sample to have arrived by then; the top camera stays clean. An episode then star
 while gaze is coming in (a point in the last 0.5 s). Gaze4Collab's
 `real/record.sh` starts everything this needs, with a window showing the person the pin
 layout to build, and makes the gaze and no-gaze sets afterwards.
+
+## Stretch 4
+
+`stretch4` and `stretch_gamepad` run from the `sparklab-jazzy` env (see the
+[top README](../../README.md#stretch-4-the-jazzy-env)), as a Zenoh client of the robot's
+router; `scripts/stretch_record.sh` sets that up (`STRETCH=<robot-ip>`).
+
+- **Observation:** `lift.pos`, `arm.pos` (the four stages summed), `wrist_yaw.pos`,
+  `wrist_pitch.pos`, `wrist_roll.pos`, `gripper.pos`, `base.vx`, `base.vy`, `base.wz`
+  (`/wheel_odom`), and RGB `gripper` (640x400) and `head` (the centre camera, 640x480).
+  It is the scene `--robot.observation_delay_s` (0.3 s) before the newest joint state, each
+  camera's frame the one captured nearest that instant, by the robot's own stamps.
+- **Action:** the same keys, the joints and base `--robot.action_lookahead_s` (0.1 s) after
+  the observation. Nothing is commanded: the gamepad drives the robot through
+  `stretch_driver`. See [`DESIGN.md`](../../DESIGN.md#stretch-4).
+- **Safety:** it raises on joint states, odometry or images that arrived over 0.5 s ago.
+
+On the robot (`ssh stretch4`), each in its own terminal, with the gamepad's dongle in the robot:
+
+```bash
+ros2 launch stretch_core stretch_driver.launch.py mode:=teleop
+ros2 launch stretch_core gripper_camera.launch.py
+ros2 launch stretch_core luxonis.launch.py use_center:=true use_left:=true use_right:=true
+ros2 run stretch_core remote_gamepad
+```
+
+Start the head cameras once the gripper camera is up: started together, the head's
+failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
+[Recording](#recording-record_manual).
 
 ## More
 
