@@ -235,7 +235,9 @@ def main() -> int:
                 arm = None
                 print("Stowing ...", flush=True)
                 finished, _ = robot.routines.routine_robot_stow(timeout=30)
-                print("Stowed: the sticks drive. A unstows." if finished else "Stow did not finish.", flush=True)
+                print("Stowed: the sticks drive. A unstows." if finished else
+                      "Stow did not finish; why is in ~/stretch_user/log/stretch_body_logger/stretch_body_server.log",
+                      flush=True)
             elif arm is not None:
                 arm.step(inp)
             else:
