@@ -126,7 +126,7 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 | stowed: left stick | drive the base forward/back and sideways |
 | stowed: right stick | turn the base |
 | unstowed: grip | hold to make the gripper follow your hand: lift, arm, base turn, wrist |
-| unstowed: trigger / B | close / open the gripper, while held |
+| trigger / B | close / open the gripper, while held |
 
 It starts in the stowed mode, wherever the arm is. Unstowing moves the arm to Dex Teleop's start pose (lift about 0.95 m).
 `--speed fast` and a higher `--rate` (15 Hz by default) make the arm and wrist faster.

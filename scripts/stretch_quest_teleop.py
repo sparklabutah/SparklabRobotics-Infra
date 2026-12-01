@@ -3,7 +3,7 @@
 
 A stows or unstows the arm. Stowed, the left stick drives the base and the right stick turns it. Unstowed,
 while grip is held the gripper follows the right controller through Dex Teleop's IK (lift, arm, base turn,
-wrist); the trigger closes the gripper and B opens it. The bridge runs on the desktop
+wrist). The trigger closes the gripper and B opens it, in either. The bridge runs on the desktop
 (scripts/stretch_quest_bridge.sh). On the robot, with stretch_driver stopped and the robot homed:
 
     ~/repos/stretch4_quest_teleop/.venv/bin/python ~/stretch_quest_teleop.py [--speed fast] [--rate 30]
@@ -212,8 +212,17 @@ def main() -> int:
                 if not halted:
                     halt()
                 halted, driving = True, False
-            elif a_pressed and arm is None:
-                halted = False
+                time.sleep(1.0 / args.rate)
+                continue
+            halted = False
+
+            want = "close" if inp.front else "open" if inp.b else "hold"
+            queued = want != "hold" or gripper.stop_reqd
+            dex.apply_gripper(gripper, robot, want)
+            if queued:
+                robot.push_command()
+
+            if a_pressed and arm is None:
                 halt()
                 print("Unstowing ...", flush=True)
                 try:
@@ -225,19 +234,11 @@ def main() -> int:
                 halt()
                 arm = None
                 print("Stowing ...", flush=True)
-                finished, _ = robot.routines.routine_robot_stow(do_push=False, wait_on_completion=True,
-                                                                timeout=30, do_pull=False)
+                finished, _ = robot.routines.routine_robot_stow(timeout=30)
                 print("Stowed: the sticks drive. A unstows." if finished else "Stow did not finish.", flush=True)
             elif arm is not None:
-                halted = False
                 arm.step(inp)
-                want = "close" if inp.front else "open" if inp.b else "hold"
-                queued = want != "hold" or gripper.stop_reqd
-                dex.apply_gripper(gripper, robot, want)
-                if queued:
-                    robot.push_command()
             else:
-                halted = False
                 lx, ly = (js_unit(v) for v in buttons.get("leftJS", (0.0, 0.0)))
                 base = (ly * drive_speed, -lx * drive_speed, -js_unit(inp.js_x) * TURN_SPEED)
                 if any(base) or driving:
