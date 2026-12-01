@@ -115,8 +115,8 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 
 `scripts/stretch_quest_teleop.py` drives the robot from the Quest, through our
 [bridge](../sparklab_quest/README.md), `stretch_driver` and Hello Robot's `stretch4_kinematics`
-(whole-body differential IK, already on the robot). Copy it over once:
-`scp scripts/stretch_quest_teleop.py stretch4:~/`.
+(whole-body differential IK, already on the robot). Copy it over once, with the script that
+starts everything: `scp scripts/stretch_quest_teleop.py scripts/stretch_quest_robot.sh stretch4:~/`.
 
 | | |
 |---|---|
@@ -136,7 +136,8 @@ On the desktop, from the Jazzy env:
 ./scripts/stretch_quest_bridge.sh   # then open https://<desktop>:8443/ in the Quest and enter VR
 ```
 
-On the robot, homed, each in its own terminal:
+On the robot, homed: `~/stretch_quest_robot.sh`. It starts these, the head cameras once the
+gripper camera is publishing, and the teleop once the driver is; Ctrl-C stops them all.
 
 ```bash
 ros2 launch stretch_core stretch_driver.launch.py mode:=navigation
