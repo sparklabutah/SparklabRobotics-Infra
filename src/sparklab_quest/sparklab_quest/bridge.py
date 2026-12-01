@@ -273,7 +273,8 @@ def build_app(bridge: QuestBridge) -> FastAPI:
             await close_pc(state)
             clients.pop(ws, None)
 
-    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+    # colcon --symlink-install links web/ to src/; Starlette 404s on links out of the directory otherwise.
+    app.mount("/static", StaticFiles(directory=WEB_DIR, follow_symlink=True), name="static")
     return app
 
 
