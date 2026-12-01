@@ -9,6 +9,7 @@ and the workspace sourced.
 | `record_manual.sh` | record a dataset; Space or B/Y starts and ends episodes |
 | `record.sh` | record a dataset with fixed-length episodes (`lerobot-record`) |
 | `stretch_record.sh` | record Stretch 4 driven by its gamepad, or the Quest with `TELEOP=stretch_quest` ([setup](../src/lerobot_robot_sparklab/README.md#stretch-4)) |
+| `stretch_state.py` | on the robot: `/joint_states` and `/wheel_odom` without `stretch_driver`, for recording the Quest ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
 | `harness.sh` | web page + AI agent in front of a running policy |
 | `make_certs.sh` | the HTTPS certificate the headset needs |
 | `can_health.sh` | check the CAN bus when an arm stops responding |

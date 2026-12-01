@@ -116,16 +116,19 @@ failed to find its device. Then `./scripts/stretch_record.sh`, with keys as in
 Hello Robot's [stretch4_quest_teleop](https://github.com/hello-robot/stretch4_quest_teleop)
 drives the robot: hold the side grip and the gripper follows your hand; release it and the
 joystick drives the base; A and B close and open the gripper. Install it on the robot as its
-README's Install and Quest Dex Teleop Setup sections say. Then, on the robot, start the
-driver and cameras as above (no `remote_gamepad`) and
+README's Install and Quest Dex Teleop Setup sections say, and copy the state publisher over
+once: `scp scripts/stretch_state.py stretch4:~/`.
+
+As that README says, `stretch_driver` must not be running. On the robot, each in its own terminal:
 
 ```bash
+ros2 launch stretch_core gripper_camera.launch.py
+ros2 launch stretch_core luxonis.launch.py use_center:=true use_left:=true use_right:=true
+python3 ~/stretch_state.py   # /joint_states and /wheel_odom in stretch_driver's place; never commands
 cd ~/repos/stretch4_quest_teleop && python3 stretch_quest_dex_teleop.py
 ```
 
-and on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`. Its README says to stop
-`stretch_driver` first; whether the two can run together is untested, and `stretch4` needs
-the driver's joint states.
+Then on the desktop `TELEOP=stretch_quest ./scripts/stretch_record.sh`.
 
 ## More
 

@@ -867,7 +867,11 @@ so the policy learns where the operator was taking the robot, not where it alrea
 so we use it as is rather than keep a second one. Against our first design it has no stow
 button that switches to a driving mode (releasing the grip does that), and it reaches
 sideways by turning the base, not strafing. It talks to `stretch4_body` directly, not through
-`stretch_driver`, so recording watches it the same way as the gamepad.
+`stretch_driver`, and its README requires `stretch_driver` stopped: the driver pushes a command
+every cycle. `scripts/stretch_state.py` stands in for the driver's `/joint_states` and
+`/wheel_odom`, built by `stretch_core`'s own command groups so the units match gamepad
+recordings. It only pulls status, which takes no lease; stretch4_lerobot's observe mode
+records beside the teleops the same way.
 
 ## Two rules plugin discovery depends on
 
