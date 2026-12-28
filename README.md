@@ -1,11 +1,27 @@
 # sparklab-robotics
 
-Software for SparkLab's bimanual robot: two [i2rt YAM-Ultra](https://github.com/i2rt-robotics/i2rt)
-arms, three RealSense cameras, a Meta Quest headset and two GELLO leaders. Everything
-runs on **ROS 2 Humble**; [LeRobot](https://github.com/huggingface/lerobot) plugins
-record datasets and run policies on top.
+The bimanual YAM-Ultra rig runs **ROS 2 Jazzy over Zenoh**. The LinearBot Pi
+runs both arm drivers over CAN. The workstation runs all three RealSense cameras,
+Quest, TF and [LeRobot](https://github.com/huggingface/lerobot). The base and
+rail stay independent of the default launch.
 
-Why things are built this way: [`DESIGN.md`](DESIGN.md).
+## Start the lab rig
+
+In a fresh workstation terminal at the repository root, use the existing
+Jazzy environment. **Startup homes the grippers and moves both arms to rest.**
+Keep clear and stay with the robot. Ctrl-C requests parking before torque off.
+
+```bash
+conda activate sparklab-jazzy
+source install-jazzy/setup.bash
+ros2 launch sparklab_yam yam.launch.py
+```
+
+Use one launch per rig. It starts the router and connects to the Pi over SSH.
+For Gaze4Collab, the rollout script can start this same launch for you.
+[Wiring, preflight and recovery](HANDOVER_LINEARBOT.md) ·
+[Client terminals and simulation](src/sparklab_yam/README.md#starting-the-rig) ·
+[Design notes](DESIGN.md)
 
 ## How it fits together
 
@@ -22,10 +38,10 @@ flowchart LR
     leaders([GELLO leaders]) -->|USB| gello
     bridge -->|"/quest/*"| teleop
     bridge -->|"/quest/*"| lerobot
-    drive -- "/left/arm/command<br/>/right/arm/command<br/>(+ gripper/command)" --> drivers["yam_driver x2<br/>/left, /right"]
+    drive -- "/left/arm/command<br/>/right/arm/command<br/>(+ gripper/command)" --> drivers["LinearBot Pi: yam_driver x2<br/>/left, /right"]
     drivers -- "/left/joint_states<br/>/right/joint_states" --> drive
     drivers <-->|CAN| arms[[two YAM arms]]
-    cams["cameras<br/>3 RealSense"] -- "/cameras/*/color<br/>/cameras/*/depth" --> drive
+    cams["Workstation<br/>3 RealSense"] -- "/cameras/*/color<br/>/cameras/*/depth" --> drive
     cams -->|"/cameras/*/color"| bridge
     harness[harness page] <-->|"/rollout/*"| lerobot
     gm["aria + gaze_mapping<br/>(aria_ros2_bridge)"] -->|"/gaze_mapping/gaze"| lerobot
@@ -58,37 +74,46 @@ flowchart LR
 | [`scripts/`](scripts/README.md) | everyday commands: record, roll out, debug a policy |
 | [`archive/`](archive/README.md) | retired code kept for reference |
 
-## Setup
+## Workstation setup
 
-One conda env holds ROS 2 ([RoboStack](https://robostack.github.io)), LeRobot and i2rt:
+For a new workstation, install RoboStack Jazzy and the Python dependencies.
+The existing lab workstation already has this environment. The Pi uses its
+own ARM64 installation, described in the [handover](HANDOVER_LINEARBOT.md).
 
 ```bash
-mamba create -n sparklab-ros -c conda-forge -c robostack-humble \
-    python=3.12 numpy=2.2 ros-humble-ros-base colcon-common-extensions \
-    ros-humble-foxglove-bridge ros-humble-rosbag2-storage-mcap
-conda activate sparklab-ros
-conda env config vars set LD_LIBRARY_PATH="$CONDA_PREFIX/lib" && conda activate sparklab-ros
-
-pip install "lerobot[dataset]==0.6.0" mujoco pyrealsense2 fastapi "uvicorn[standard]" aiortc av \
-    opencv-python-headless pyyaml "setuptools<80" "pytest<8"
-git clone https://github.com/i2rt-robotics/i2rt && pip install -e ./i2rt
+mamba create -n sparklab-jazzy -c conda-forge -c robostack-jazzy \
+    python=3.12 numpy=2.2 ros-jazzy-ros-base ros-jazzy-rmw-zenoh-cpp ros-jazzy-tf2-ros \
+    colcon-common-extensions ros-jazzy-foxglove-bridge ros-jazzy-rosbag2-storage-mcap ffmpeg
+conda activate sparklab-jazzy
+CONDA_NO_PLUGINS=true conda env config vars set LD_LIBRARY_PATH="$CONDA_PREFIX/lib"
+conda activate sparklab-jazzy
+pip install "lerobot[dataset,transformers-dep]==0.7.0" mujoco pyrealsense2 fastapi "uvicorn[standard]" aiortc av \
+    opencv-python-headless pyyaml "setuptools<80" "pytest<8" portal
+git clone https://github.com/i2rt-robotics/i2rt
+git -C i2rt checkout 234d895b3e54439e5186c15209544a5d622bd8ef
+pip install -e ./i2rt
 pip install "lerobot_teleoperator_yamactiveleader @ git+https://github.com/uynitsuj/lerobot_teleoperator_yamactiveleader@4ed519781152562ba338a8ebcd0e4cd781b3029f"   # GELLO only
-conda install -c conda-forge ffmpeg
 ```
 
-Don't skip the `LD_LIBRARY_PATH` line: without it torch and ROS fail to load
-together. If i2rt's `ruckig` fails to build, use `pip install --no-deps -e ./i2rt`.
-
-Build once, then source the workspace in every new terminal:
+Build from the repository root. Use separate build and install directories
+for Jazzy to keep the older Humble workspace isolated.
 
 ```bash
-colcon build --symlink-install
-source install/setup.bash
+colcon --log-base log/jazzy build --symlink-install --build-base build-jazzy --install-base install-jazzy
+source install-jazzy/setup.bash
 ```
+
+The `sparklab-ros` environment and `install/setup.bash` belong to legacy
+Humble workflows. Mixing them with Jazzy can break middleware loading
+(`ros_trace_do_rmw_take`). Start a fresh terminal if that happens.
 
 ## Running
 
-Start the rig first and leave it running:
+For the Pi-connected YAM arms, use `conda activate sparklab-jazzy` and
+`source install-jazzy/setup.bash` on the workstation. The launch manages the
+SSH session and Zenoh router. All three cameras stay on the workstation.
+See [YAM setup](src/sparklab_yam/README.md#starting-the-rig) for client shells
+and local CAN. Choose one of the following commands.
 
 ```bash
 ros2 launch sparklab_yam yam.launch.py                  # real arms, cameras, headset bridge
@@ -102,10 +127,10 @@ On start the arms ramp to the rest pose; on Ctrl-C they fold to the park pose
 | to... | run |
 |---|---|
 | drive the arms from the Quest | `yam.launch.py teleop:=true`, controls in [`sparklab_yam`](src/sparklab_yam/README.md#quest-teleop) |
-| drive both arms from the GELLO leaders (starts the drivers too) | `ros2 launch sparklab_gello teleop.launch.py`, then `ros2 service call /gello/arm std_srvs/srv/Trigger` |
+| use GELLO with locally attached CAN only (starts its own drivers) | `ros2 launch sparklab_gello teleop.launch.py`, then `ros2 service call /gello/arm std_srvs/srv/Trigger` |
 | move one joint at a time from the keyboard | `ros2 run sparklab_yam keyboard` |
 | record a dataset | `./scripts/record_manual.sh` |
-| record a dataset with an Aria wearer's gaze (Gaze4Collab), with GELLO or the Quest | `../Gaze4Collab/real/record.sh`, see Gaze4Collab's README, "Recording on the real rig" |
+| run a Gaze4Collab study | [Gaze4Collab rollout](HANDOVER_LINEARBOT.md#gaze4collab-rollout) |
 | run a policy | `./scripts/rollout.sh` |
 | run ABC's policy | see [`abc_bridge`](src/abc_bridge/README.md) |
 | let an LLM drive the arms through tools (cap-x) | see [`capx_sparklab`](src/capx_sparklab/README.md#running-a-session) |

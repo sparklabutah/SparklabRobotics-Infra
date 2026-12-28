@@ -34,3 +34,4 @@ Or use the web page: [`../harness/`](../harness/README.md).
 Services answer at once; the loop carries them out between ticks. After `reset`,
 `home` or `park` the arms hold still until you send a task or `resume`. Going home
 is a smooth 5 s move (`--home-duration`, `--home`).
+`--start-held=true` loads the model and holds until a task or `resume`, for starting each run by hand.

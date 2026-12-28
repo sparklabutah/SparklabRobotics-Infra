@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
-# CAN bus health check — run with the arms POWERED and the adapters plugged in.
-#
-# `loss communication` (motor error 0xD) is the motor's own watchdog, and can be
-# the wire or the host. This says which:
-#
-#   error counters NONZERO   -> physical layer. Check termination, connectors,
-#                               cable, stub length, ground.
-#   counters ZERO            -> host timing. GIL/CPU starvation on i2rt's
-#                               polling thread, not an electrical problem.
+# Read-only. A motor watchdog trip can occur with zero adapter errors.
 set -uo pipefail
+case ${1:-} in
+    --local) ;;
+    "") exec env -u LD_LIBRARY_PATH ssh -T -o BatchMode=yes -o ConnectTimeout=6 -- \
+        "${YAM_ARM_HOST:-i2rt@10.195.64.109}" bash -s -- --local < "$0" ;;
+    *) echo "Usage: $0 [--local]" >&2; exit 2 ;;
+esac
+
+echo "CAN host: $(hostname)"
+status=0
 
 for i in can_left can_right; do
     echo "════════════════════ $i ════════════════════"
     if ! ip link show "$i" &>/dev/null; then
         echo "  NOT PRESENT (adapter unplugged or arm unpowered)"
+        status=1
         continue
     fi
-    ip -details -statistics link show "$i" | sed 's/^/  /'
+    ip -details -statistics link show "$i" | sed 's/^/  /' || status=1
     echo
 done
 
@@ -32,8 +34,8 @@ done
 
 echo
 echo "════════════════════ kernel log ════════════════════"
-dmesg 2>/dev/null | grep -iE "can[0-9_]|gs_usb|bus-off" | tail -15 \
-    || echo "  (needs sudo: sudo dmesg | grep -iE 'can|gs_usb|bus-off')"
+dmesg 2>/dev/null | grep -iE "can[0-9_]|gs_usb|bus-off|over-current|USB disconnect|under-voltage" | tail -15 \
+    || echo "  (no matching kernel messages available)"
 
 cat <<'EOF'
 
@@ -51,6 +53,6 @@ Also: keep stubs off the daisy-chain under ~30 cm, reseat every connector
 (especially the arm that errors more), and verify both adapters run the
 same bitrate as the motors (`bitrate` field above).
 
-Worth setting so the controller self-heals instead of latching bus-off:
-    sudo ip link set can_right type can restart-ms 100
+Zero counters alone cannot rule out a missed motor deadline.
 EOF
+exit "$status"

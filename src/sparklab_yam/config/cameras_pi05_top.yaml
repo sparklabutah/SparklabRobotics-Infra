@@ -1,0 +1,4 @@
+# LinearBot workstation camera: the D435F top view only.  It publishes the
+# same /cameras/top/* topics that the full pi0.5 rig and LeRobot expect.
+cameras:
+  top: { serial: "243322071190", model: D435F, width: 424, height: 240, fps: 30, depth: false, advanced_json: thirdperson_default.json }

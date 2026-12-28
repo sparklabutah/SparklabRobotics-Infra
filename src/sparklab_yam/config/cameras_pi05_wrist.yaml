@@ -1,0 +1,6 @@
+# LinearBot Pi cameras: the two D405 wrists only.  `top` is published by the
+# workstation from cameras_pi05_top.yaml so each camera has one USB host.
+# SDK serials follow the original YAM wrist mapping. Verify sides after remounting.
+cameras:
+  left_wrist:  { serial: "353322271147", model: D405, width: 424, height: 240, fps: 30, depth: false, advanced_json: hand_default.json }
+  right_wrist: { serial: "323622272781", model: D405, width: 424, height: 240, fps: 30, depth: false, advanced_json: hand_default.json }

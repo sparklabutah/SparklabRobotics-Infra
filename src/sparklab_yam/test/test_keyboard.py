@@ -34,6 +34,8 @@ def rig():
     thread.join()
     executor.shutdown()
     driver.close()
+    for node in (probe, keyboard, driver):
+        node.destroy_node()
     rclpy.try_shutdown()
 
 

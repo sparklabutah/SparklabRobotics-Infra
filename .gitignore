@@ -28,6 +28,8 @@ __pycache__/
 build/
 install/
 log/
+build-jazzy/
+install-jazzy/
 dist/
 .venv/
 venv/
@@ -64,3 +66,7 @@ Thumbs.db
 # Build artifact from sparklab_sim.convert, derived from the vendored URDF.
 src/sparklab_yam/sparklab_yam/model/usd/
 hf_dataset/
+
+# Local i2rt checkout and solver cache from environment setup.
+/i2rt/
+/cache/*.solv

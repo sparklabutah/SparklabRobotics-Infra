@@ -2,6 +2,7 @@
 
 ``joy.buttons[i]`` is button i's pressed flag and ``joy.axes[i]`` its analog
 value. A controller reporting fewer buttons reads as unpressed past its end.
+The gamepad's own axes follow the button values, from ``AXES_START``.
 """
 
 from __future__ import annotations
@@ -11,6 +12,10 @@ GRIP = 1         # clutch
 THUMBSTICK = 3   # press — stow this arm
 A_X = 4          # precision mode
 B_Y = 5          # arm/disarm, or start/end an episode when recording
+
+AXES_START = 8
+STICK_X = AXES_START + 2  # -1 left .. 1 right
+STICK_Y = AXES_START + 3  # -1 forward .. 1 back
 
 # Past this, a controller pose predates the gap and acting on it would
 # produce catch-up motion.

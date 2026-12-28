@@ -16,6 +16,22 @@ sparklab_cameras/calibrate.py          try exposure / white balance / gain value
 sparklab_cameras/export_intrinsics.py  save every camera's intrinsics to YAML
 ```
 
+## Workstation wiring
+
+Plug all three cameras into workstation USB 3 ports. The two D405 wrists
+stream 640×480 and the D435F streams 1280×720, each at 30 fps with aligned
+depth. The arm CAN adapters stay on the Pi. Check `lsusb -t` for 5000M
+links if the top camera cannot open at full rate.
+
+With the rig stopped, test cameras alone in the sourced Jazzy workspace.
+
+```bash
+ros2 launch sparklab_yam camera.launch.py
+```
+
+Stop the camera check before launching YAM. A camera configured with
+`depth: false` publishes only colour and its camera info.
+
 ## The camera node
 
 `yam.launch.py` starts it. It is the only thing that opens the cameras; everything

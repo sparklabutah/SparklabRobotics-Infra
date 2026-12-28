@@ -28,6 +28,8 @@ torque is cut, unless ``park_on_exit`` is false.
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import threading
 import time
 
@@ -90,6 +92,31 @@ class YamDriver(Node):
             f"connecting {channel}{' (SIM)' if sim else ''} — the gripper self-homes, keep clear "
             f"(ee_mass {ee_mass or 'stock'}, gravity_comp_factor {list(gravity)}, "
             f"zero_gravity_comp_factor {self._float_gravity.tolist()})")
+        # Compile FK before enabling any motor. This takes several seconds on the Pi.
+        self._fk = IKSolver()
+        # Build ROS endpoints before starting i2rt's time-sensitive CAN thread.
+        # The executor is only started after this constructor returns.
+        self._startup_complete = not rest_on_start
+        self._status_dir = os.environ.get("YAM_SESSION_DIR")
+        self._last_publish = None
+        self._last_report = time.monotonic()
+        self._max_gap = self._max_age = 0.0
+        arm = self.get_namespace().strip("/") or "arm"
+        self._frame_id, self._tool_frame = f"{arm}_base", f"{arm}_tool0"
+        self._tf = TransformBroadcaster(self)
+        group = ReentrantCallbackGroup()
+        self._state_pub = self.create_publisher(JointState, "joint_states", 10)
+        self._pose_pub = self.create_publisher(PoseStamped, "ee_pose", 10)
+        self.create_subscription(Float64MultiArray, "arm/command", self._on_arm, 10,
+                                 callback_group=group)
+        self.create_subscription(Float64, "gripper/command", self._on_gripper, 10,
+                                 callback_group=group)
+        self.create_service(Trigger, "park", self._on_park, callback_group=group)
+        self.create_service(SetBool, "zero_gravity", self._on_zero_gravity, callback_group=group)
+        self.create_timer(1.0 / rate_hz, self._publish_state, callback_group=group)
+        if self._feedforward:
+            self.create_timer(1.0 / rate_hz, self._expire_feedforward, callback_group=group)
+
         # Upstream i2rt has no enable_auto_recovery; pass it only when asked for.
         self._robot = get_yam_robot(
             channel=channel, arm_type=ArmType.YAM_ULTRA,
@@ -118,23 +145,6 @@ class YamDriver(Node):
             self._command(self._cmd.copy())
         self.get_logger().info(f"arm kp {kp.tolist()}, kd {kd.tolist()}, velocity feed-forward "
                                f"{'on' if self._feedforward else 'off'}")
-
-        self._fk = IKSolver()
-        arm = self.get_namespace().strip("/") or "arm"
-        self._frame_id, self._tool_frame = f"{arm}_base", f"{arm}_tool0"
-        self._tf = TransformBroadcaster(self)
-        group = ReentrantCallbackGroup()
-        self._state_pub = self.create_publisher(JointState, "joint_states", 10)
-        self._pose_pub = self.create_publisher(PoseStamped, "ee_pose", 10)
-        self.create_subscription(Float64MultiArray, "arm/command", self._on_arm, 10,
-                                 callback_group=group)
-        self.create_subscription(Float64, "gripper/command", self._on_gripper, 10,
-                                 callback_group=group)
-        self.create_service(Trigger, "park", self._on_park, callback_group=group)
-        self.create_service(SetBool, "zero_gravity", self._on_zero_gravity, callback_group=group)
-        self.create_timer(1.0 / rate_hz, self._publish_state, callback_group=group)
-        if self._feedforward:
-            self.create_timer(1.0 / rate_hz, self._expire_feedforward, callback_group=group)
 
         self._viewer = None
         if viewer:
@@ -170,16 +180,40 @@ class YamDriver(Node):
                                       min(len(q), self._robot._model.nq))
 
     # ---- state ------------------------------------------------------------
+    def _status(self, state: str) -> None:
+        if self._status_dir:
+            (Path(self._status_dir) / f"{self.get_namespace().strip('/')}.{state}").touch()
+
+    def _timing(self, failed: bool) -> None:
+        """Sample feedback age outside the CAN thread. Gaps are ROS callback intervals."""
+        now = time.monotonic()
+        if self._last_publish is not None:
+            self._max_gap = max(self._max_gap, now - self._last_publish)
+        self._last_publish = now
+        stamps = getattr(getattr(self._robot, "motor_chain", None), "_feedback_time", None)
+        if stamps is not None and len(stamps) and (oldest := min(stamps)) > 0:
+            self._max_age = max(self._max_age, time.time() - oldest)
+        if failed or now - self._last_report >= 10:
+            self.get_logger().info(
+                f"max ROS state interval {1000 * self._max_gap:.1f} ms, "
+                f"max sampled CAN feedback age {1000 * self._max_age:.1f} ms")
+            self._last_report = now
+            self._max_gap = self._max_age = 0.0
+
     def _publish_state(self) -> None:
         # A dead chain keeps returning the last pose, so publishing it would
         # make the arm look healthy while every command goes nowhere.
         if not self._alive():
             if not self._dead_logged:
                 self._dead_logged = True
+                self._status("failed")
+                self._timing(True)
                 self.get_logger().error(
                     "i2rt control loop is dead — the motors stopped answering on CAN. "
                     "Check for 'loss communication' above and the E-stop, then restart.")
             return
+        if self._status_dir and not self._sim:
+            self._timing(False)
         obs = self._robot.get_observations()
         msg = JointState()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -188,6 +222,9 @@ class YamDriver(Node):
         msg.velocity = np.concatenate([obs["joint_vel"], obs["gripper_vel"]]).tolist()
         msg.effort = np.concatenate([obs["joint_eff"], obs["gripper_eff"]]).tolist()
         self._state_pub.publish(msg)
+        if self._startup_complete and self._status_dir:
+            self._status("ready")
+            self._startup_complete = False
 
         pos, quat_wxyz = self._fk.fk(obs["joint_pos"])
         pose = PoseStamped()
@@ -311,6 +348,9 @@ class YamDriver(Node):
                                f"{self._park_s:.1f}s; commands are ignored until it is there")
         if self._ramp(target):
             self.get_logger().info("at the rest pose")
+            self._startup_complete = True
+        else:
+            self._status("failed")
 
     def _set_floating(self, on: bool) -> None:
         """Arm joints to zero stiffness under the floating gravity factor, or back.

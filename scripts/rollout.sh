@@ -117,7 +117,7 @@ port_open() {
 # require_topics <topic>[,<topic>...] <what> <how-to-start>
 require_topics() {
     if [ "${ROLLOUT_SKIP_PREFLIGHT:-0}" = "1" ]; then return 0; fi
-    command -v ros2 >/dev/null || die "ros2 not found — source install/setup.bash"
+    command -v ros2 >/dev/null || die "ros2 not found — activate sparklab-jazzy and source install-jazzy/setup.bash"
     local topics="$1" what="$2" how="$3" listed missing=()
     listed=$(ros2 topic list 2>/dev/null)
     local IFS=','

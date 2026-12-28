@@ -10,12 +10,18 @@ undone. You don't need any of it to run the robot.
 process that publishes and subscribes. Any of them can be restarted,
 replaced or inspected (`ros2 topic echo`) without touching the others.
 
-**One Python for everything.** ROS 2 Humble's normal packages use Python 3.10,
-but LeRobot needs 3.12. RoboStack builds Humble for 3.12, so ROS, LeRobot and
-i2rt load in one process — which the LeRobot robot and teleoperator need, since
-they are both LeRobot plugins and ROS nodes. Catch: torch loads the system's
-older C++ library first and ROS then fails (`CXXABI_1.3.15`). Putting the env's
-`lib/` first on `LD_LIBRARY_PATH` fixes it.
+**Jazzy on both hosts.** RoboStack provides Python 3.12 for the workstation
+and ARM64 Pi. The workstation's LeRobot plugins load torch and ROS in one
+process, so its conda `lib/` comes first on `LD_LIBRARY_PATH`. System SSH
+uses its own libraries. The legacy Humble overlay has a different ABI.
+
+**Transport.** The workstation starts a loopback Zenoh router and reverse
+forwards a Pi loopback port over SSH. This keeps RGB-D traffic on the
+workstation and the motor control loops near the CAN adapters. The Pi checks
+adapter serials and holds an exclusive lock. Staggering driver startup and
+compiling FK before enabling motors reduces startup contention. The supervisor
+requests shutdown on heartbeat loss or a driver fault. A dead motor chain
+cannot execute a park, so software shutdown cannot guarantee a parked arm.
 
 **Package split.** The ROS packages (`sparklab_yam`, `sparklab_quest`,
 `sparklab_cameras`) never import LeRobot, so they start in a second and never
@@ -35,8 +41,8 @@ topic here fits standard types. The two JSON-in-a-string topics
 watchdog window. When it shared a process (and Python's GIL) with policy
 inference, it got starved and the motors reported `loss communication` (0xD)
 mid-run, while every CAN error counter read zero — the wire was fine, the
-frames just weren't sent in time. `scripts/can_health.sh` tells the two apart:
-nonzero counters mean wiring, zero counters with errors mean timing.
+frames just weren't sent in time. `scripts/can_health.sh` reads Pi counters.
+Zero adapter errors alone cannot establish the cause of a motor watchdog trip.
 
 **Two clamps.** The driver clamps every command to `max_step` from the measured
 pose, so nothing — not even a typo in `ros2 topic pub` — can jump an arm. The
@@ -833,6 +839,70 @@ node publishes its command topics, so `--robot.command_arms=false` creates none.
 **No parking between episodes.** The driver ignores commands while it parks, but an
 armed GELLO node keeps tracking its leader, so once the park ended the arm would chase
 the leader back as fast as the driver's `max_step` allows.
+
+## Stretch 4
+
+**A second env, not Docker.** The Stretch runs ROS 2 Jazzy with rmw_zenoh; Humble cannot
+talk to it. RoboStack builds Jazzy for Python 3.12 too, so `sparklab-jazzy` is the same
+install from another channel, and the LeRobot process joins the robot's Zenoh router as a
+client. Docker would mean passing CAN, USB cameras, Dynamixels, the GPU and X11 into a
+container; kitchen_agent's Jazzy container with a socket link adds a hop per frame.
+rmw_zenoh 0.2.11 (conda) talks to the robot's 0.2.9. Hello Robot's stretch4_lerobot instead
+runs LeRobot on the robot itself, pinned to LeRobot 0.6.
+
+**WiFi carries recording.** Measured 2026-11-30, all at once from the desktop: gripper
+640x400 at 30 Hz (1.8 MB/s), head fisheye 1920x1200 at 30 Hz (9.2 MB/s) and head centre
+4032x3040 at 10 Hz (18.6 MB/s), none dropped; frames arrived about 75-100 ms later than on
+the robot, ±50 ms (clock offset), head centre ~0.2 s after capture. Ping averaged 40 ms,
+max 110 ms. Lowering the head centre's resolution on the robot is the first thing to try
+if the WiFi struggles.
+
+**Observations are taken in the past.** Anchoring each observation on the newest frame
+every camera had tied the whole row to the head's 10 Hz: a 30 fps dataset held each state
+three times. A fixed delay behind the newest joint state (100 Hz) advances every tick, and
+by 0.3 s the head's frame for that instant has arrived. All matching uses the robot's own
+stamps against each other; staleness uses arrival time, as the robot has no NTP.
+
+**Gamepad recording only watches.** In `teleop` mode `stretch_driver` acts on `/joy` itself
+and the base never appears on `/cmd_vel`, so there is no command to read back. The action
+is the measured state 0.1 s later, stretch4_lerobot's `action[t] = state[t+3]` at 30 fps,
+so the policy learns where the operator was taking the robot, not where it already is.
+
+**Quest teleop: our controls on Hello Robot's whole-body IK.** Hello Robot's
+stretch_quest_dex_teleop moved smoothly but had no stow, put the gripper on buttons and drove
+the base with one stick, and its Dex Teleop IK only turns the base, never translates it, so
+the gripper could not follow the hand sideways. `stretch4_kinematics`, on the robot already,
+solves all eight joints for a 6-D gripper twist (`hierarchical_differential_ik`).
+`scripts/stretch_quest_teleop.py` turns the clutched pose error into that twist and adds one
+secondary task, holding the base heading: without it a sideways reach is half strafe, half
+turn, and a gripper yaw swings the base round; with it sideways is a strafe and yaw is the
+wrist. Their `nullspace_base_control` holds the base's position instead, which made sideways a
+turn again. Their `task_space_controller` node solves position only. A stow on A (`stretch_driver`'s
+routine, then a ready pose on unstow) was tried and dropped for a plain mode switch.
+
+It runs on the robot and commands through `stretch_driver` (navigation mode, the one taking
+both `joint_vel` and `cmd_vel`), so recording reads the driver's joint states as with the
+gamepad. The driver has no velocity timeout, so the node sends zeros itself when the Quest or
+the joint states go quiet. Hand motion is in the room frame, "ahead" taken from the headset's
+heading at each grip; Hello Robot's head-relative poses moved the gripper when you turned
+your head.
+
+`forward()` returns pinocchio's frame buffer, which the next call overwrites: a latched
+gripper pose kept without `.copy()` moved with the robot, and the gripper never settled.
+
+## LinearBot
+
+**The base stays behind i2rt's server.** `flow_base_controller.py` already owns the swerve
+motors, the rail's brake and limit switches and the gamepad override, so `flow_base` is only a
+bridge to its RPC. It does not use `FlowBaseClient`, which re-sends the last command from its
+own thread: a lost network link would leave the base driving.
+
+**Commands are normalised.** The robot's i2rt (0.0.1) multiplies API commands by the server's
+`max_vel` and rail speed, like stick values, and does not clip. Newer i2rt takes m/s, so
+updating the robot's copy means changing `flow_base`.
+
+**Clocks must agree.** `yam_ultra_bimanual` and `linearbot` judge staleness by message stamps,
+and Zenoh drops stamps too far ahead.
 
 ## Two rules plugin discovery depends on
 

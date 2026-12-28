@@ -12,7 +12,8 @@ Per camera id, all stamped together and with frame_id = id:
                                             every 4th pixel, <= 10 Hz, only while subscribed
 
 Rig file: ``cameras: {<id>: {serial, width, height, fps, crop_height, advanced_json,
-exposure, white_balance, gain}}``; all but serial optional. ``height`` must be a profile
+exposure, white_balance, gain, depth}}``; all but serial optional. ``depth: false`` streams
+colour only (no depth or points topics publish). ``height`` must be a profile
 the sensor offers; ``crop_height`` then centre-crops rows. ``advanced_json``, a
 RealSense preset beside the rig file, is loaded onto the camera before it opens.
 exposure, white_balance and gain freeze those options. A camera that fails to open is
@@ -117,10 +118,12 @@ class CameraNode(Node):
             except RuntimeError as e:
                 self.get_logger().error(f"camera {cam_id} ({cfg['serial']}) not opened: {e}")
                 continue
+            streams = STREAMS if cfg.get("depth", True) else ("color",)
             pubs = {s: (self.create_publisher(Image, f"/cameras/{cam_id}/{s}/image_raw", 1),
                         self.create_publisher(CameraInfo, f"/cameras/{cam_id}/{s}/camera_info", 1))
-                    for s in STREAMS}
-            pubs["points"] = self.create_publisher(PointCloud2, f"/cameras/{cam_id}/points", 1)
+                    for s in streams}
+            if "depth" in streams:
+                pubs["points"] = self.create_publisher(PointCloud2, f"/cameras/{cam_id}/points", 1)
             thread = threading.Thread(target=self._loop, args=(cam_id, cfg, pipe, profile, pubs),
                                       name=f"cam-{cam_id}", daemon=True)
             thread.start()
@@ -128,7 +131,8 @@ class CameraNode(Node):
             self._threads.append(thread)
             self.get_logger().info(
                 f"camera {cam_id} ({cfg['serial']}, {cfg.get('width', 640)}x"
-                f"{cfg.get('height', 480)}@{cfg.get('fps', 30)}) -> /cameras/{cam_id}/{{color,depth}}")
+                f"{cfg.get('height', 480)}@{cfg.get('fps', 30)}) -> /cameras/{cam_id}/"
+                f"{','.join(streams)}")
 
     @staticmethod
     def _open(cfg: dict):
@@ -137,7 +141,8 @@ class CameraNode(Node):
         rs_cfg.enable_device(str(cfg["serial"]))
         size = (cfg.get("width", 640), cfg.get("height", 480))
         rs_cfg.enable_stream(rs.stream.color, *size, rs.format.rgb8, cfg.get("fps", 30))
-        rs_cfg.enable_stream(rs.stream.depth, *size, rs.format.z16, cfg.get("fps", 30))
+        if cfg.get("depth", True):
+            rs_cfg.enable_stream(rs.stream.depth, *size, rs.format.z16, cfg.get("fps", 30))
         profile = pipe.start(rs_cfg)
         # D405/D415: colour comes off the one stereo module, not a separate sensor.
         sensor = profile.get_device().query_sensors()[0]
@@ -152,19 +157,23 @@ class CameraNode(Node):
         return pipe, profile
 
     def _loop(self, cam_id: str, cfg: dict, pipe, profile, pubs: dict) -> None:
-        # Depth units differ by model: 1 mm on the D435, 0.1 mm on the D405.
-        to_mm = profile.get_device().first_depth_sensor().get_depth_scale() * 1000.0
         intr = profile.get_stream(rs.stream.color).as_video_stream_profile().get_intrinsics()
         height = min(cfg.get("crop_height") or intr.height, intr.height)
         top = (intr.height - height) // 2
         info = _camera_info(intr, top, height, cam_id)
-        rays = _rays(np.array(info.k).reshape(3, 3), np.array(info.d), intr.width, height)
-        align = rs.align(rs.stream.color)
+        depth_on = "depth" in pubs
+        if depth_on:
+            # Depth units differ by model: 1 mm on the D435, 0.1 mm on the D405.
+            to_mm = profile.get_device().first_depth_sensor().get_depth_scale() * 1000.0
+            rays = _rays(np.array(info.k).reshape(3, 3), np.array(info.d), intr.width, height)
+            align = rs.align(rs.stream.color)
         last_frame_t = last_warn_t = time.monotonic()
         last_cloud_t = 0.0
         while not self._stop.is_set():
             try:
-                frames = align.process(pipe.wait_for_frames(timeout_ms=1000))
+                frames = pipe.wait_for_frames(timeout_ms=1000)
+                if depth_on:
+                    frames = align.process(frames)
             except RuntimeError:
                 now = time.monotonic()
                 if now - last_frame_t > 3.0 and now - last_warn_t > 5.0:
@@ -174,19 +183,22 @@ class CameraNode(Node):
                         "bandwidth/power, or another process holding the device")
                 continue
             color, depth = frames.get_color_frame(), frames.get_depth_frame()
-            if not color or not depth:
+            if not color or (depth_on and not depth):
                 continue
             last_frame_t = time.monotonic()
             rgb = np.asanyarray(color.get_data())[top:top + height]
-            mm = np.asanyarray(depth.get_data())[top:top + height]
-            if not np.isclose(to_mm, 1.0):
-                mm = np.round(mm * to_mm).astype(np.uint16)
             info.header.stamp = self.get_clock().now().to_msg()
-            for stream, (frame, encoding) in zip(STREAMS, ((rgb, "rgb8"), (mm, "16UC1"))):
+            published = [("color", (rgb, "rgb8"))]
+            if depth_on:
+                mm = np.asanyarray(depth.get_data())[top:top + height]
+                if not np.isclose(to_mm, 1.0):
+                    mm = np.round(mm * to_mm).astype(np.uint16)
+                published.append(("depth", (mm, "16UC1")))
+            for stream, (frame, encoding) in published:
                 image_pub, info_pub = pubs[stream]
                 image_pub.publish(_image(frame, encoding, info.header.stamp, cam_id))
                 info_pub.publish(info)
-            if pubs["points"].get_subscription_count() and last_frame_t - last_cloud_t >= 1.0 / CLOUD_HZ:
+            if depth_on and pubs["points"].get_subscription_count() and last_frame_t - last_cloud_t >= 1.0 / CLOUD_HZ:
                 last_cloud_t = last_frame_t
                 pubs["points"].publish(_cloud(rays, rgb, mm, info.header.stamp, cam_id))
 
