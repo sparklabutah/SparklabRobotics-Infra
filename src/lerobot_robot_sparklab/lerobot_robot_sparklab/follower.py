@@ -38,9 +38,9 @@ STALE_S = 0.5
 
 
 @cache
-def _rig_cameras() -> dict[str, tuple[int, int, int]]:
+def _rig_cameras(rig_name: str) -> dict[str, tuple[int, int, int]]:
     """id -> (H, W, 3) after crop, from the rig file the camera node also reads."""
-    rig = Path(get_package_share_directory("sparklab_yam")) / "config" / "cameras.yaml"
+    rig = Path(get_package_share_directory("sparklab_yam")) / "config" / rig_name
     cams = yaml.safe_load(rig.read_text())["cameras"] or {}
     return {c: (min(cfg.get("crop_height") or cfg.get("height", 480), cfg.get("height", 480)),
                 cfg.get("width", 640), 3)
@@ -57,9 +57,10 @@ class YamUltraFollowerConfig(RobotConfig):
     )
     # Ramp the arms to the zero pose on disconnect, where torque is safe to cut.
     park_on_disconnect: bool = True
-    # Ids from the rig's cameras.yaml, each read from /cameras/<id>/color/image_raw.
+    # Ids from the rig file, each read from /cameras/<id>/color/image_raw.
     # Not `cameras`: RobotConfig reserves that for LeRobot CameraConfigs.
-    camera_ids: list[str] = field(default_factory=lambda: list(_rig_cameras()))
+    camera_rig: str = "cameras.yaml"
+    camera_ids: list[str] | None = None
     connect_timeout_s: float = 10.0
     # False while the GELLO nodes drive the arms: no command publishers, as their arm check
     # requires, no parking, and send_action only reports the clamped action.
@@ -79,7 +80,9 @@ class YamUltraFollower(Robot):
         super().__init__(config)
         self.config = config
         # LeRobot sizes its image writers by len(robot.cameras).
-        self.cameras = {c: _rig_cameras()[c] for c in config.camera_ids}
+        rig_cameras = _rig_cameras(config.camera_rig)
+        ids = rig_cameras if config.camera_ids is None else config.camera_ids
+        self.cameras = {c: rig_cameras[c] for c in ids}
         mrt = config.max_relative_target
         self._caps = (None if mrt is None
                       else np.broadcast_to(np.asarray(mrt, dtype=float), (ARM_JOINTS,)).copy())
@@ -140,6 +143,7 @@ class YamUltraFollower(Robot):
         for c in self.cameras:
             node.create_subscription(Image, f"/cameras/{c}/color/image_raw",
                                      lambda m, c=c: self._images.__setitem__(c, m), 1)
+        self._subscribe(node)
         self._close_node = ros.spin_in_background(node)
 
         deadline = time.monotonic() + self.config.connect_timeout_s
@@ -159,6 +163,9 @@ class YamUltraFollower(Robot):
             logger.info("%s pose at connect: %s (park target is zero)",
                         h, np.round(self._state[h].position[:ARM_JOINTS], 3).tolist())
         logger.info("%s connected (%d cameras).", self, len(self.cameras))
+
+    def _subscribe(self, node: Node) -> None:
+        """Topics a subclass adds."""
 
     def disconnect(self) -> None:
         """Park if configured, then drop the node. The drivers keep running."""

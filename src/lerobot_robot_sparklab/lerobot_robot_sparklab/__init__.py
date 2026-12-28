@@ -1,6 +1,7 @@
 """LeRobot plugin for SparkLab's rigs, over ROS 2.
 
     --robot.type=yam_ultra_bimanual   the real arms, via the sparklab_yam drivers
+    --robot.type=linearbot            the arms plus base and rail, on the LinearBot
     --robot.type=yam_ultra_sim        the Isaac twin, over HTTP
     --teleop.type=bi_quest_teleop     Quest teleop, via the sparklab_quest bridge
     --teleop.type=bi_gello            what the sparklab_gello nodes command, for recording
@@ -13,6 +14,7 @@ load-bearing for plugin discovery — see DESIGN.md before changing either.
 """
 
 from .follower import YamUltraFollower, YamUltraFollowerConfig
+from .linearbot import LinearBot, LinearBotConfig
 from .sim_follower import YamUltraSim, YamUltraSimConfig
 from .stretch import (Stretch4, Stretch4Config, StretchGamepad, StretchGamepadConfig, StretchQuest,
                       StretchQuestConfig)
@@ -20,6 +22,7 @@ from .teleoperator import (BiGelloTeleoperator, BiGelloTeleoperatorConfig, BiQue
                            BiQuestTeleoperatorConfig)
 
 __all__ = ["BiGelloTeleoperator", "BiGelloTeleoperatorConfig", "BiQuestTeleoperator",
-           "BiQuestTeleoperatorConfig", "Stretch4", "Stretch4Config", "StretchGamepad", "StretchGamepadConfig",
+           "BiQuestTeleoperatorConfig", "LinearBot",
+           "LinearBotConfig", "Stretch4", "Stretch4Config", "StretchGamepad", "StretchGamepadConfig",
            "StretchQuest", "StretchQuestConfig", "YamUltraFollower", "YamUltraFollowerConfig", "YamUltraSim",
            "YamUltraSimConfig"]

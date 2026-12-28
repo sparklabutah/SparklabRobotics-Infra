@@ -67,6 +67,7 @@ def test_observation_is_delayed_at_the_loop_rate_and_the_action_is_the_joints_af
         time.sleep(0.5)
         lifts = []
         for _ in range(5):
+            observed_at = time.time()
             obs = robot.get_observation()
             lifts.append(obs["lift.pos"])
             time.sleep(1 / 30)
@@ -76,7 +77,7 @@ def test_observation_is_delayed_at_the_loop_rate_and_the_action_is_the_joints_af
         robot.disconnect()
 
     assert obs["head"].shape == (480, 640, 3) and obs["gripper"].shape == (400, 640, 3)
-    assert t == pytest.approx(time.time() - 1 / 30 - 0.3, abs=0.03)
+    assert t == pytest.approx(observed_at - 0.3, abs=0.03)
     assert obs["lift.pos"] == pytest.approx(t - driver, abs=0.011)
     assert action["lift.pos"] == pytest.approx(t - driver + 0.1, abs=0.011)
     assert np.all(np.diff(lifts) > 0.02)  # advances every tick, not at the head's 10 Hz

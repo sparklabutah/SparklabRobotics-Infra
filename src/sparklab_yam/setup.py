@@ -23,6 +23,7 @@ setup(
         "console_scripts": [
             "driver = sparklab_yam.driver:main",
             "teleop = sparklab_yam.teleop_node:main",
+            "base = sparklab_yam.base:main",
             "keyboard = sparklab_yam.keyboard:main",
             "calibrate = sparklab_yam.calibration:main",
             "calibration_board = sparklab_yam.calibration:make_board_image",

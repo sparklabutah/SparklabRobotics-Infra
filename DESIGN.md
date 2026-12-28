@@ -10,12 +10,18 @@ undone. You don't need any of it to run the robot.
 process that publishes and subscribes. Any of them can be restarted,
 replaced or inspected (`ros2 topic echo`) without touching the others.
 
-**One Python for everything.** ROS 2 Humble's normal packages use Python 3.10,
-but LeRobot needs 3.12. RoboStack builds Humble for 3.12, so ROS, LeRobot and
-i2rt load in one process — which the LeRobot robot and teleoperator need, since
-they are both LeRobot plugins and ROS nodes. Catch: torch loads the system's
-older C++ library first and ROS then fails (`CXXABI_1.3.15`). Putting the env's
-`lib/` first on `LD_LIBRARY_PATH` fixes it.
+**Jazzy on both hosts.** RoboStack provides Python 3.12 for the workstation
+and ARM64 Pi. The workstation's LeRobot plugins load torch and ROS in one
+process, so its conda `lib/` comes first on `LD_LIBRARY_PATH`. System SSH
+uses its own libraries. The legacy Humble overlay has a different ABI.
+
+**Transport.** The workstation starts a loopback Zenoh router and reverse
+forwards a Pi loopback port over SSH. This keeps RGB-D traffic on the
+workstation and the motor control loops near the CAN adapters. The Pi checks
+adapter serials and holds an exclusive lock. Staggering driver startup and
+compiling FK before enabling motors reduces startup contention. The supervisor
+requests shutdown on heartbeat loss or a driver fault. A dead motor chain
+cannot execute a park, so software shutdown cannot guarantee a parked arm.
 
 **Package split.** The ROS packages (`sparklab_yam`, `sparklab_quest`,
 `sparklab_cameras`) never import LeRobot, so they start in a second and never
@@ -35,8 +41,8 @@ topic here fits standard types. The two JSON-in-a-string topics
 watchdog window. When it shared a process (and Python's GIL) with policy
 inference, it got starved and the motors reported `loss communication` (0xD)
 mid-run, while every CAN error counter read zero — the wire was fine, the
-frames just weren't sent in time. `scripts/can_health.sh` tells the two apart:
-nonzero counters mean wiring, zero counters with errors mean timing.
+frames just weren't sent in time. `scripts/can_health.sh` reads Pi counters.
+Zero adapter errors alone cannot establish the cause of a motor watchdog trip.
 
 **Two clamps.** The driver clamps every command to `max_step` from the measured
 pose, so nothing — not even a typo in `ros2 topic pub` — can jump an arm. The
@@ -883,6 +889,20 @@ your head.
 
 `forward()` returns pinocchio's frame buffer, which the next call overwrites: a latched
 gripper pose kept without `.copy()` moved with the robot, and the gripper never settled.
+
+## LinearBot
+
+**The base stays behind i2rt's server.** `flow_base_controller.py` already owns the swerve
+motors, the rail's brake and limit switches and the gamepad override, so `flow_base` is only a
+bridge to its RPC. It does not use `FlowBaseClient`, which re-sends the last command from its
+own thread: a lost network link would leave the base driving.
+
+**Commands are normalised.** The robot's i2rt (0.0.1) multiplies API commands by the server's
+`max_vel` and rail speed, like stick values, and does not clip. Newer i2rt takes m/s, so
+updating the robot's copy means changing `flow_base`.
+
+**Clocks must agree.** `yam_ultra_bimanual` and `linearbot` judge staleness by message stamps,
+and Zenoh drops stamps too far ahead.
 
 ## Two rules plugin discovery depends on
 

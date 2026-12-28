@@ -2,6 +2,9 @@
 
 Drive the YAM arms from GELLO leaders (YAM Active Leader), joint to joint.
 
+This launch requires local arm CAN adapters. The [Pi-connected rig](../sparklab_yam/README.md#starting-the-rig)
+uses a separate launch. Never start both on the same arms.
+
 ```mermaid
 flowchart LR
     ll([left leader]) -->|USB| gl["/gello/left"]

@@ -6,6 +6,7 @@ built and sourced, every `lerobot-*` command understands:
 ```
 --robot.type=yam_ultra_bimanual   the real arms, through the drivers
 --robot.type=yam_ultra_sim        the Isaac twin, over HTTP
+--robot.type=linearbot            optional mobile setup with the base and rail
 --teleop.type=bi_quest_teleop     the Quest headset
 --teleop.type=bi_gello            what the GELLO nodes command, to record them
 --robot.type=stretch4             Stretch 4, from the Jazzy env
@@ -41,7 +42,10 @@ lerobot_robot_sparklab/rollout/          run a policy you can retarget while it 
 lerobot_robot_sparklab/harness/          a web page and AI agent that pick the policy's task
 ```
 
-Start the rig first: `ros2 launch sparklab_yam yam.launch.py`.
+Follow the [split-host startup](../sparklab_yam/README.md#starting-the-rig).
+The workstation publishes RGB and aligned depth at 30 fps using `cameras.yaml`
+(640×480 wrists, 1280×720 top). The Pi runs both arm drivers. For a rig
+launched with the low-power profile, pass `--robot.camera_rig=cameras_pi05.yaml` to the YAM follower.
 
 ## The robot (`yam_ultra_bimanual`)
 
@@ -52,6 +56,15 @@ Start the rig first: `ros2 launch sparklab_yam yam.launch.py`.
   0.5 s, and parks both arms on disconnect.
 - **`--robot.command_arms=false`:** it only watches. Nothing is published to the
   arms and nothing parks, as when the GELLO nodes drive them.
+
+### `linearbot`
+
+For the standard Pi arms and workstation cameras use `yam_ultra_bimanual`.
+The separate mobile setup uses `cameras_pi05.yaml` by default.
+
+`--robot.type=linearbot` is `yam_ultra_bimanual` plus `base.vx`, `base.vy`, `base.wz`, `rail.vel`
+(actions and observations) and `rail.pos` (observation). Base and rail are commanded only when an
+action names them. Topics: [`sparklab_yam`](../sparklab_yam/README.md#linearbot).
 
 ## Recording (`record_manual`)
 
