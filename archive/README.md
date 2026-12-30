@@ -1,12 +1,9 @@
-# archive
+# Retired YAM solver
 
-Retired code, kept as it was for reference. Nothing in the stack imports it.
+`decoupled_ik.py` contains the former `DecoupledIKSolver`. It solves position
+with joints 1–3 and orientation with 4–6. The active stack uses the
+[current solver](../src/sparklab_yam/sparklab_yam/ik/README.md).
 
-```
-decoupled_ik.py   DecoupledIKSolver: joints 1-3 for position, 4-6 for orientation; the YAM's IK until 2026-11-10
-```
-
-`decoupled_ik.py` was `sparklab_yam/ik/decoupled_ik.py`; `sparklab_yam/ik/solver.py`
-replaced it. With the workspace sourced, its self-test still runs:
-`python archive/decoupled_ik.py`. Why it was replaced:
-[`DESIGN.md`](../DESIGN.md#inverse-kinematics).
+For a historical comparison, source the workspace and run
+`python archive/decoupled_ik.py` from the repository root.
+See [solver tradeoffs](../DESIGN.md#inverse-kinematics).

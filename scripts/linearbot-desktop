@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+unset LD_LIBRARY_PATH
+root="$HOME/.local/share/linearbot-viewer"
+dir=$(mktemp -d /tmp/linearbot-view.XXXXXXXX)
+sock=$dir/view
+ssh -N -T -o BatchMode=yes -o ConnectTimeout=7 -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=2 -L "$sock:/run/user/1000/linearbot-view.sock" "${YAM_ARM_HOST:-linearbot}" &
+tunnel=$!
+cleanup() {
+    kill "$tunnel" 2>/dev/null || true
+    wait "$tunnel" 2>/dev/null || true
+    unlink "$sock" 2>/dev/null || true
+    rmdir "$dir"
+}
+trap cleanup EXIT
+for _ in {1..100}; do
+    kill -0 "$tunnel" 2>/dev/null || exit 1
+    [[ -S $sock ]] && break
+    sleep .1
+done
+[[ -S $sock ]] || { echo "SSH tunnel unavailable" >&2; exit 1; }
+if [[ ${1:-} == --check ]]; then
+    # Request a single raw RFB update without sending input or storing an image.
+    /usr/bin/python3 - "$sock" <<'PY'
+import socket
+import struct
+import sys
+
+with socket.socket(socket.AF_UNIX) as sock:
+    sock.settimeout(10)
+    sock.connect(sys.argv[1])
+    stream = sock.makefile("rb")
+
+    def read(size):
+        data = stream.read(size)
+        if len(data) != size:
+            raise EOFError("Desktop socket closed")
+        return data
+
+    version = b"RFB 003.008\n"
+    if read(12) != version:
+        sys.exit("Expected RFB 3.8")
+    sock.sendall(version)
+    if 1 not in read(read(1)[0]):
+        sys.exit("Unexpected desktop authentication settings")
+    sock.sendall(b"\x01")
+    if read(4) != bytes(4):
+        sys.exit("RFB handshake failed")
+    sock.sendall(b"\x01")  # share the session
+    width, height = struct.unpack(">HH", read(4))
+    bpp = read(16)[0] // 8
+    read(struct.unpack(">I", read(4))[0])
+    sock.sendall(struct.pack(">BBHi", 2, 0, 1, 0))
+    sock.sendall(struct.pack(">BBHHHH", 3, 0, 0, 0, width, height))
+    event, _, count = struct.unpack(">BBH", read(4))
+    if event or not count:
+        sys.exit("Expected a framebuffer update")
+    for _ in range(count):
+        x, y, w, h, encoding = struct.unpack(">HHHHi", read(12))
+        if encoding or not (0 < w <= width <= 8192 and 0 < h <= height <= 8192 and bpp in (1, 2, 4)):
+            sys.exit("Unexpected framebuffer format")
+        read(w * h * bpp)
+    print(f"Received {width}x{height} desktop over SSH")
+PY
+else
+    [[ -n ${DISPLAY:-} ]] || { echo "Run from a graphical workstation terminal or use --check" >&2; exit 1; }
+    viewer=xtigervncviewer
+    if [[ -x "$root/usr/bin/$viewer" ]]; then
+        export LD_LIBRARY_PATH="$root/usr/lib/x86_64-linux-gnu"
+        viewer="$root/usr/bin/$viewer"
+    fi
+    "$viewer" -Shared -AcceptClipboard=0 -SendClipboard=0 "$sock"
+fi

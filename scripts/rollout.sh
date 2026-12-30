@@ -119,7 +119,7 @@ require_topics() {
     if [ "${ROLLOUT_SKIP_PREFLIGHT:-0}" = "1" ]; then return 0; fi
     command -v ros2 >/dev/null || die "ros2 not found — activate sparklab-jazzy and source install-jazzy/setup.bash"
     local topics="$1" what="$2" how="$3" listed missing=()
-    listed=$(ros2 topic list 2>/dev/null)
+    listed=$(ros2 topic list --no-daemon --spin-time 1 2>/dev/null)
     local IFS=','
     for t in $topics; do grep -qx "$t" <<<"$listed" || missing+=("$t"); done
     unset IFS
@@ -155,6 +155,7 @@ ROBOT_ARGS=()
 PIN=()
 
 if [ "$ROBOT" = hw ]; then
+    source scripts/yam_client.bash --auto
     require_topics "/left/joint_states,/right/joint_states" "rig" \
         "ros2 launch sparklab_yam yam.launch.py"
     if [ "$MODE" = dagger ]; then
@@ -194,6 +195,9 @@ case "$POLICY" in
     # A --policy.path load gets nothing added: config.json owns dtype, chunking,
     # cuda graphs and amp. Never --policy.use_amp=true — fp16 over bfloat16.
     finetuned)
+        if [[ $DRY_RUN == 0 && $FINETUNED_PATH == [./]* && ! -f "$FINETUNED_PATH/config.json" ]]; then
+            die "Missing $FINETUNED_PATH/config.json. Set FINETUNED_PATH to the trained pretrained_model directory."
+        fi
         POLICY_ARGS=( --policy.path="${FINETUNED_PATH}" )
         RENAME_ARGS=( "${RENAME[@]}" )
         ;;

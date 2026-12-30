@@ -1,13 +1,10 @@
-Very similar UI to capx sparklab, but
-- there are 2 modes to select
-   + claude code
-   + anti gravity
+# Coding agent interface
 
-- left is main view from 3 cameras
-- right is chat panel with coding agent, very similar to the UI of claude code web version
+The original experiment asked whether an agent could operate the rig with
+camera images, calibration, FK, IK and a joint command API. The interface
+pairs three camera views with a chat and command log. Claude Code and
+Antigravity use separate conversations.
 
-There will be no skills predesigned here, which is different than capx_sparklab. The agent is provided with very basic
-- get_joint_angles
-- get_ee_pose
-- ik, fk 
-- command(joint_angles)
+The implementation now supports [saved skills](README.md#saved-skills).
+For model-based collision planning, see [cap-x](../capx_sparklab/README.md).
+[Design decisions](../../DESIGN.md#the-coding-agent) · [Operator guide](README.md)

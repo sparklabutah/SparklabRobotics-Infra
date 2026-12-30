@@ -1,16 +1,10 @@
-# ik
+# YAM inverse kinematics
 
-Inverse kinematics for the YAM-Ultra: a target gripper pose (`tool0` in the arm
-base) to joint angles.
+[`IKSolver.solve`](solver.py) takes one damped least-squares step from the
+supplied joint angles toward a `tool0` pose in the arm base frame. It returns
+six angles in radians within joint limits. One step does not guarantee convergence.
 
-```
-solver.py   IKSolver
-```
-
-Each `solve()` call takes one damped least-squares step from the joint angles it
-is given, and always returns 6 joint angles within the limits. Teleop calls it
-every tick; `coding_agent_sparklab.robot.ik` iterates it to convergence. Its
-tuning (damping, `rot_weight`, the per-step joint cap) is in the constructor's
-docstring.
-
-The decoupled solver it replaced is in [`archive/`](../../../../archive/README.md).
+Teleop calls it once per control tick. `coding_agent_sparklab.robot.ik` iterates
+and checks convergence. See the constructor for damping, rotation weighting
+and joint step limits. [Design](../../../../DESIGN.md#inverse-kinematics) ·
+[Previous solver](../../../../archive/README.md)

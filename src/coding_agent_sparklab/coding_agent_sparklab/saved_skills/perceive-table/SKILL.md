@@ -1,30 +1,26 @@
 ---
 name: perceive-table
-description: Find the objects on the table with the top camera - fits the table plane from depth and segments everything standing above it or clearly coloured, giving each object's centre, axis, size and height in the left arm's base frame. Use at the start of a task to learn what is on the table and roughly where. Moves nothing.
+description: Locate tabletop objects in the left arm base frame using top RGB and depth. No motion.
 ---
 
 # perceive-table
 
-```bash
-python <this folder>/scripts/perceive.py
-```
+Run `python <skill-dir>/scripts/perceive.py` from the session directory
+with the agent interpreter. Inspect the numbered overlay before picking.
 
-Run it from the session's working directory; it writes there:
+| Output | Content |
+|---|---|
+| `objects.json` | `plane` stores `[a,b,c]` for `z = ax + by + c`. `objs` holds one record per detection. |
+| `top_seg.png` | Outlines and IDs on the top image |
+| `top_height.png` | Height from 0 to 5 cm mapped from black to white |
 
-- `objects.json`: `plane`, the table as `z = a x + b y + c` (`[a, b, c]`), and
-  `objs`, one per object with `id`, `px` (its pixel), `c` (x, y centre, m),
-  `axis` (unit xy direction of its long side), `len`, `wid`, and `top` (height of
-  its top above the table, m).
-- `top_seg.png`: the top image with every object outlined and numbered.
-- `top_height.png`: height above the table, 0 to 5 cm as black to white.
+Each detection includes `id`, pixel `px`, center `c`, long-axis unit vector
+`axis`, `len`, `wid` and height `top`. Positions and sizes use meters.
+The script prints the plane and a summary for each object.
 
-It prints the plane and one line per object.
+Search bounds are X 0.12–0.75 m and Y −0.80–0.25 m. The arm mask removes
+X below 0.30 m. Light gray objects need 6 mm of height. Dark or colored
+objects in the upper half can survive depth gaps.
 
-- Everything is in the left arm's base frame; `left_to_right` in rig-toolkit
-  converts a point for the right arm.
-- It searches x 0.12–0.75 m and y −0.80–0.25 m, and drops anything nearer than
-  x = 0.30 m, where the arms are.
-- Light grey objects must stand at least 6 mm above the table. Dark or coloured
-  ones are found even where the depth has holes, in the upper half of the image.
-- Positions are good enough to aim a look: refine them with the wrist camera
-  (rig-toolkit's `localise`, which pick uses) before grasping.
+Convert right-arm targets with `left_to_right`. Refine each estimate with
+`localise` and wrist depth before grasping.

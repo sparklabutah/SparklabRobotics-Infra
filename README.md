@@ -1,78 +1,97 @@
-# sparklab-robotics
+# SparkLab Robotics Infra
 
-The bimanual YAM-Ultra rig runs **ROS 2 Jazzy over Zenoh**. The LinearBot Pi
-runs both arm drivers over CAN. The workstation runs all three RealSense cameras,
-Quest, TF and [LeRobot](https://github.com/huggingface/lerobot). The base and
-rail stay independent of the default launch.
+Use this workspace to operate the YAM arms, LinearBot and Stretch 4, record
+LeRobot datasets, or test policies in simulation. Run workstation commands
+from the repository root. Robot-side commands are marked separately.
+
+## Choose a robot
+
+| System | Workstation access | Guide |
+|---|---|---|
+| Bimanual YAM on LinearBot | `ssh linearbot` · `linearbot-desktop` | [Start the arms](#start-the-lab-rig) · [Wiring and recovery](HANDOVER_LINEARBOT.md) |
+| LinearBot with base and rail | Same Pi, separate vendor controller | [Mobile startup](src/sparklab_yam/README.md#linearbot) |
+| Stretch 4 SE4-4050 | `ssh stretch` or `ssh stretch4` | [Fleet and recording](src/lerobot_robot_sparklab/README.md#stretch-4) |
+| Stretch 4 SE4-4076 | `ssh stretch-hrc1` · `stretch-hrc1-desktop` | [Wi-Fi and Jetson](src/lerobot_robot_sparklab/README.md#hrc1-wireless-access) |
+| HRC1 Jetson Orin NX | `ssh stretch-hrc1-jetson` · `stretch-hrc1-jetson-desktop` | GPU inference via the main computer |
+
+Run desktop commands directly in a graphical workstation terminal. Append
+`--check` to test video from a shell. SSH aliases and launchers are per account.
+[LinearBot access](HANDOVER_LINEARBOT.md#linearbot-access-over-the-lab-lan)
+and [Stretch access](src/lerobot_robot_sparklab/README.md#stretch-4) work on the lab LAN.
+
+## ROS 2 nodes and launch files
+
+**Hardware launches can move the robot.** Have an operator present and follow
+the linked startup steps before running a command.
+
+| ROS 2 node | Where to launch | Command |
+|---|---|---|
+| Stretch `/stretch_driver` | [Stretch main computer](src/lerobot_robot_sparklab/README.md#gamepad-recording) via `ssh stretch` or `ssh stretch-hrc1` | `ros2 launch stretch_core stretch_driver.launch.py mode:=teleop` |
+| LinearBot [`/flow_base`](src/sparklab_yam/sparklab_yam/base.py) plus both arms | Workstation after [starting the Pi controller](src/sparklab_yam/README.md#linearbot) | `ros2 launch sparklab_yam linearbot.launch.py` |
+| YAM [`/left/yam_driver` and `/right/yam_driver`](src/sparklab_yam/sparklab_yam/driver.py) without base or rail | [Workstation](#start-the-lab-rig) starts both drivers on the Pi | `ros2 launch sparklab_yam yam.launch.py` |
+
+On HRC1, the Stretch driver source is in
+`~/ament_ws/src/stretch4_ros2/stretch_core/stretch_core/stretch_driver.py`.
+LinearBot uses the workstation's [mobile launch file](src/sparklab_yam/launch/linearbot.launch.py).
+
+**Check running nodes** with `ros2 node list --no-daemon --spin-time 2`.
+For Stretch, run it in the robot's SSH session. For LinearBot, open a second
+workstation terminal, load Jazzy as below and run `source scripts/yam_client.bash`
+before listing nodes. Each system uses a separate Zenoh router.
 
 ## Start the lab rig
 
-In a fresh workstation terminal at the repository root, use the existing
-Jazzy environment. **Startup homes the grippers and moves both arms to rest.**
-Keep clear and stay with the robot. Ctrl-C requests parking before torque off.
+**Physical operation requires someone in the lab.** Startup homes both
+grippers and moves the arms. Keep the workspace clear. Use one launch and
+one source of arm commands at a time. Check [power warnings](HANDOVER_LINEARBOT.md#power-and-usb)
+before running hardware.
+
+In a fresh workstation terminal, load Jazzy. Skip the CAN check for local simulation.
 
 ```bash
 conda activate sparklab-jazzy
 source install-jazzy/setup.bash
-ros2 launch sparklab_yam yam.launch.py
+./scripts/can_health.sh
 ```
 
-Use one launch per rig. It starts the router and connects to the Pi over SSH.
-For Gaze4Collab, the rollout script can start this same launch for you.
-[Wiring, preflight and recovery](HANDOVER_LINEARBOT.md) ·
-[Client terminals and simulation](src/sparklab_yam/README.md#starting-the-rig) ·
-[Design notes](DESIGN.md)
+Choose **one** command. Stop a camera test before launching the arms.
 
-## How it fits together
-
-```mermaid
-flowchart LR
-    quest([Quest headset]) <-->|"web page, video"| bridge[quest_bridge]
-    subgraph drive["drives the arms: one at a time"]
-        teleop[yam_teleop]
-        gello["gello<br/>/gello/left, /gello/right"]
-        lerobot["LeRobot<br/>record or rollout"]
-        abc[abc_bridge]
-        agent["cap-x or<br/>coding agent"]
-    end
-    leaders([GELLO leaders]) -->|USB| gello
-    bridge -->|"/quest/*"| teleop
-    bridge -->|"/quest/*"| lerobot
-    drive -- "/left/arm/command<br/>/right/arm/command<br/>(+ gripper/command)" --> drivers["LinearBot Pi: yam_driver x2<br/>/left, /right"]
-    drivers -- "/left/joint_states<br/>/right/joint_states" --> drive
-    drivers <-->|CAN| arms[[two YAM arms]]
-    cams["Workstation<br/>3 RealSense"] -- "/cameras/*/color<br/>/cameras/*/depth" --> drive
-    cams -->|"/cameras/*/color"| bridge
-    harness[harness page] <-->|"/rollout/*"| lerobot
-    gm["aria + gaze_mapping<br/>(aria_ros2_bridge)"] -->|"/gaze_mapping/gaze"| lerobot
-    gello -.->|"arm/command, recorded"| lerobot
-    drivers -.->|"/tf"| fox[Foxglove]
-    cams -.->|"images, clouds"| fox
-```
-
-- The two **drivers** are the only thing that talks to the motors. They clamp
-  every command to a small step, publish the measured joints, and park the arms
-  on Ctrl-C.
-- **One thing drives the arms at a time:** Quest teleop, the GELLO leaders, a
-  LeRobot recording or rollout, the ABC bridge, cap-x, or the coding agent.
-- The **camera node** publishes colour and aligned depth for each camera; anything
-  can subscribe.
-
-## Packages
-
-| package | what it is |
+| Goal | Workstation command |
 |---|---|
-| [`sparklab_yam`](src/sparklab_yam/README.md) | the robot: arm driver, Quest teleop, keyboard, IK, arm model, camera calibration, `yam.launch.py` |
-| [`sparklab_quest`](src/sparklab_quest/README.md) | the Quest headset: web page and bridge node |
-| [`sparklab_cameras`](src/sparklab_cameras/README.md) | the RealSense camera node and setup tools |
-| [`sparklab_gello`](src/sparklab_gello/README.md) | GELLO leaders driving the arms joint to joint |
-| [`lerobot_robot_sparklab`](src/lerobot_robot_sparklab/README.md) | LeRobot plugin: robot, Quest teleoperator, recording, live rollout, harness |
-| [`abc_bridge`](src/abc_bridge/README.md) | runs ABC's released policy on the rig |
-| [`capx_sparklab`](src/capx_sparklab/README.md) | cap-x: an LLM drives both arms through perceive / grasp / move tools |
-| [`coding_agent_sparklab`](src/coding_agent_sparklab/README.md) | chat with Claude Code or Antigravity while it drives the arms |
-| [`sparklab_sim`](src/sparklab_sim/README.md) | Isaac Sim digital twin of the rig |
-| [`scripts/`](scripts/README.md) | everyday commands: record, roll out, debug a policy |
-| [`archive/`](archive/README.md) | retired code kept for reference |
+| Local simulation without cameras or motors | `ros2 launch sparklab_yam yam.launch.py sim:=true cameras:=false viewer:=true` |
+| Check the three Pi cameras only | `ros2 launch sparklab_yam camera.launch.py` |
+| Real arms for recording, keyboard control or a policy | `ros2 launch sparklab_yam yam.launch.py` |
+| Drive directly with Quest | `ros2 launch sparklab_yam yam.launch.py teleop:=true` |
+
+For an arm launch, wait for both drivers to report `at the rest pose`. Leave the launch running.
+Ctrl-C requests parking before torque cuts out. A failed motor loop cannot
+park the arm. See [CAN recovery](HANDOVER_LINEARBOT.md#can-and-ssh-recovery).
+
+### Client terminal
+
+For each additional terminal on the workstation, connect to the running Pi
+launch. Local simulation and Stretch use their own middleware settings.
+
+```bash
+conda activate sparklab-jazzy
+source install-jazzy/setup.bash
+source scripts/yam_client.bash
+ros2 topic list --no-daemon --spin-time 1
+```
+
+Check for `/left/joint_states`, `/right/joint_states` and the expected camera
+topics. Then choose a [recording or rollout script](scripts/README.md).
+Gaze4Collab has its own [USB 3 wiring and startup](HANDOVER_LINEARBOT.md#gaze4collab-rollout).
+
+## Guides
+
+| Task | Reference |
+|---|---|
+| Launch options, keyboard, calibration and ROS interfaces | [YAM](src/sparklab_yam/README.md) · [IK](src/sparklab_yam/sparklab_yam/ik/README.md) · [Model](src/sparklab_yam/sparklab_yam/model/README.md) |
+| Configure sensors and controllers | [Camera profiles](src/sparklab_yam/config/README.md) · [RealSense](src/sparklab_cameras/README.md) · [Quest](src/sparklab_quest/README.md) · [GELLO with local CAN](src/sparklab_gello/README.md) |
+| Collect data or run a policy | [LeRobot](src/lerobot_robot_sparklab/README.md) · [Live rollout](src/lerobot_robot_sparklab/lerobot_robot_sparklab/rollout/README.md) · [Harness](src/lerobot_robot_sparklab/lerobot_robot_sparklab/harness/README.md) |
+| Run an experiment | [Isaac Sim](src/sparklab_sim/README.md) · [ABC](src/abc_bridge/README.md) · [cap-x](src/capx_sparklab/README.md) · [Coding agent](src/coding_agent_sparklab/README.md) |
+| Maintain the workspace | [Design decisions](DESIGN.md) · [Agent conventions](CLAUDE.md) · [Retired code](archive/README.md) |
 
 ## Workstation setup
 
@@ -99,7 +118,7 @@ Build from the repository root. Use separate build and install directories
 for Jazzy to keep the older Humble workspace isolated.
 
 ```bash
-colcon --log-base log/jazzy build --symlink-install --build-base build-jazzy --install-base install-jazzy
+colcon --log-base log/jazzy build --base-paths src --symlink-install --build-base build-jazzy --install-base install-jazzy
 source install-jazzy/setup.bash
 ```
 
@@ -107,95 +126,27 @@ The `sparklab-ros` environment and `install/setup.bash` belong to legacy
 Humble workflows. Mixing them with Jazzy can break middleware loading
 (`ros_trace_do_rmw_take`). Start a fresh terminal if that happens.
 
-## Running
+## Foxglove
 
-For the Pi-connected YAM arms, use `conda activate sparklab-jazzy` and
-`source install-jazzy/setup.bash` on the workstation. The launch manages the
-SSH session and Zenoh router. All three cameras stay on the workstation.
-See [YAM setup](src/sparklab_yam/README.md#starting-the-rig) for client shells
-and local CAN. Choose one of the following commands.
-
-```bash
-ros2 launch sparklab_yam yam.launch.py                  # real arms, cameras, headset bridge
-ros2 launch sparklab_yam yam.launch.py teleop:=true     # ...and drive the arms from the Quest
-ros2 launch sparklab_yam yam.launch.py sim:=true viewer:=true cameras:=false   # no hardware
-```
-
-On start the arms ramp to the rest pose; on Ctrl-C they fold to the park pose
-(all zeros) before the motors turn off. Keep the space around them clear.
-
-| to... | run |
-|---|---|
-| drive the arms from the Quest | `yam.launch.py teleop:=true`, controls in [`sparklab_yam`](src/sparklab_yam/README.md#quest-teleop) |
-| use GELLO with locally attached CAN only (starts its own drivers) | `ros2 launch sparklab_gello teleop.launch.py`, then `ros2 service call /gello/arm std_srvs/srv/Trigger` |
-| move one joint at a time from the keyboard | `ros2 run sparklab_yam keyboard` |
-| record a dataset | `./scripts/record_manual.sh` |
-| run a Gaze4Collab study | [Gaze4Collab rollout](HANDOVER_LINEARBOT.md#gaze4collab-rollout) |
-| run a policy | `./scripts/rollout.sh` |
-| run ABC's policy | see [`abc_bridge`](src/abc_bridge/README.md) |
-| let an LLM drive the arms through tools (cap-x) | see [`capx_sparklab`](src/capx_sparklab/README.md#running-a-session) |
-| chat with a coding agent that drives the arms | `ros2 run coding_agent_sparklab ui`, then open http://localhost:8090 |
-| calibrate where a camera is | see [`sparklab_yam`](src/sparklab_yam/README.md#calibrating-a-camera) |
-| run a policy in Isaac | see [`scripts/`](scripts/README.md#run-a-policy) |
-
-## Topics and services
-
-`<arm>` is `left` or `right`.
-
-| topic | type | |
-|---|---|---|
-| `/<arm>/joint_states` | `JointState` | measured joints 1–6 + gripper, 100 Hz |
-| `/<arm>/ee_pose` | `PoseStamped` | gripper pose in the arm's base frame |
-| `/<arm>/arm/command` | `Float64MultiArray` | 6 joint targets (rad) |
-| `/<arm>/gripper/command` | `Float64` | gripper target, 0 closed .. 1 open |
-| `/cameras/<id>/color/image_raw` | `Image` | colour image, RGB |
-| `/cameras/<id>/depth/image_raw` | `Image` | depth in mm, aligned to the colour image |
-| `/cameras/<id>/points` | `PointCloud2` | colour point cloud, only while something subscribes |
-| `/quest/*` | | headset and controller poses and buttons, see [`sparklab_quest`](src/sparklab_quest/README.md#topics) |
-| `/tf`, `/tf_static` | `TFMessage` | where every arm and camera is |
-
-| service | type | |
-|---|---|---|
-| `/<arm>/park` | `std_srvs/Trigger` | slowly fold the arm to all zeros and hold it there |
-| `/<arm>/zero_gravity` | `std_srvs/SetBool` | `true`: the arm floats and you move it by hand; `false`: hold where it is |
-| `/rollout/*` | | steer a running policy, see [`rollout/`](src/lerobot_robot_sparklab/lerobot_robot_sparklab/rollout/README.md) |
-
-```bash
-ros2 service call /left/park std_srvs/srv/Trigger
-ros2 service call /left/zero_gravity std_srvs/srv/SetBool "{data: true}"
-```
-
-Node parameters are read at start-up: edit `src/sparklab_yam/config/yam.yaml` and restart.
-
-## Watching it: Foxglove
-
-```bash
-ros2 launch foxglove_bridge foxglove_bridge_launch.xml port:=8766
-```
-
-In [Foxglove](https://foxglove.dev): *Open connection → Foxglove WebSocket →* `ws://localhost:8766`.
-From a laptop, first run `ssh -L 8766:localhost:8766 <rig>`.
-
-For a 3D view, add a *3D* panel with display frame `left_base` and turn on the
-`/cameras/<id>/points` topics. The frames:
-
-```
-left_base ─┬─ left_tool0 ── left_wrist
-           ├─ top
-           └─ right_base ── right_tool0 ── right_wrist
-```
-
-Record raw topics with `ros2 bag record -s mcap <topics>`; open the `.mcap` in Foxglove.
+In a [client terminal](#client-terminal), run
+`ros2 launch foxglove_bridge foxglove_bridge_launch.xml port:=8766`.
+Open a Foxglove WebSocket connection to `ws://localhost:8766`.
+For laptop access, forward the port with `ssh -L 8766:localhost:8766 <workstation>`.
+Set the 3D display frame to `left_base`. Point clouds require the RGB-D
+profile. To save selected topics, use `ros2 bag record -s mcap <topics>`.
 
 ## Tests
 
-No hardware needed:
+Use a fresh Jazzy shell with the workspace sourced and no active robot clients.
+These commands select the Jazzy build tree.
 
 ```bash
-colcon test --packages-select sparklab_quest sparklab_yam sparklab_cameras sparklab_gello capx_sparklab coding_agent_sparklab abc_bridge && colcon test-result --verbose
-./scripts/capx_python.sh -m pytest src/capx_sparklab/test     # cap-x's planning, on the GPU
+colcon --log-base log/jazzy test --base-paths src --build-base build-jazzy --install-base install-jazzy
+colcon test-result --test-result-base build-jazzy --verbose
 ```
+
+Run [cap-x GPU planning tests](src/capx_sparklab/README.md#the-gripper) separately in the legacy environment.
 
 ## License
 
-Apache-2.0.
+[Apache-2.0](LICENSE).

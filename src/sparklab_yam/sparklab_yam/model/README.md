@@ -1,22 +1,14 @@
-# model
+# YAM-Ultra model
 
-The YAM-Ultra arm model, from **i2rt v1.2.4**
-(`i2rt/robot_models/arm/yam_ultra/` and `.../gripper/linear_4310/`).
+Imported from i2rt v1.2.4, `robot_models/arm/yam_ultra` and `robot_models/gripper/linear_4310`.
 
-```
-kinematics.py     builds the MuJoCo model the IK uses; run it as a self-check
-yam_ultra.xml     the arm (MuJoCo)
-linear_4310.xml   the gripper (MuJoCo)
-yam_ultra.urdf    arm + gripper (URDF), used by the Isaac twin
-assets/*.stl      meshes
-```
+| File | Use |
+|---|---|
+| [kinematics.py](kinematics.py) | MuJoCo model builder, `tool0` site and startup rest pose |
+| [yam_ultra.xml](yam_ultra.xml), [linear_4310.xml](linear_4310.xml) | Arm and gripper for MuJoCo |
+| [yam_ultra.urdf](yam_ultra.urdf) | Combined model for Isaac |
+| `assets/*.stl` | Meshes |
 
-- `tool0` is the gripper's grasp centre: the point the IK steers and `ee_pose` reports.
-- Joint 3's upper limit is **3.0 rad**, not i2rt's π, because this rig's elbow stops
-  there. Keep it when updating the files.
-
-After updating from i2rt, check the files still agree:
-
-```bash
-python -m sparklab_yam.model.kinematics
-```
+IK and `ee_pose` refer to `tool0` at the grasp center. Preserve the rig's
+**3.0 rad upper limit for joint 3** when importing upstream changes.
+Run `python -m sparklab_yam.model.kinematics` in the sourced workspace after updates.

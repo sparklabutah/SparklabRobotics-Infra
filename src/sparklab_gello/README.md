@@ -1,44 +1,32 @@
-# sparklab_gello
+# GELLO leader control
 
-Drive the YAM arms from GELLO leaders (YAM Active Leader), joint to joint.
+**Connect both arm CAN adapters locally.** This launch starts its own drivers.
+Stop any YAM or LinearBot launch first. Keep hands off the leaders during
+homing and shutdown. Even `sim:=true` uses physical leaders.
 
-This launch requires local arm CAN adapters. The [Pi-connected rig](../sparklab_yam/README.md#starting-the-rig)
-uses a separate launch. Never start both on the same arms.
-
-```mermaid
-flowchart LR
-    ll([left leader]) -->|USB| gl["/gello/left"]
-    rl([right leader]) -->|USB| gr["/gello/right"]
-    you([you]) -->|"/gello/arm<br/>/gello/disarm"| pair["/gello<br/>(pair)"]
-    pair --> gl & gr
-    gl -- "/left/arm/command<br/>/left/gripper/command" --> ld["/left/yam_driver"]
-    gr -- "/right/arm/command<br/>/right/gripper/command" --> rd["/right/yam_driver"]
-    ld -- "/left/joint_states" --> gl
-    rd -- "/right/joint_states" --> gr
-```
-
-```
-launch/teleop.launch.py    both drivers and both GELLO nodes
-sparklab_gello/node.py     one leader driving one arm
-sparklab_gello/pair.py     /gello/arm and /gello/disarm for both arms at once
-config/                    each leader's EEPROM calibration and GELLO -> YAM mapping
-```
-
-Needs `lerobot_teleoperator_yamactiveleader` in the env (see the [setup](../../README.md#setup)).
+Install `lerobot_teleoperator_yamactiveleader` from the
+[workstation setup](../../README.md#workstation-setup). Use fresh Jazzy
+terminals with the same local middleware.
 
 ## Running
 
-Both arms. This starts the drivers too, so don't run `yam.launch.py` alongside it:
+Choose one launch in terminal 1.
 
 ```bash
 ros2 launch sparklab_gello teleop.launch.py                          # real arms
 ros2 launch sparklab_gello teleop.launch.py sim:=true viewer:=true   # simulated arms
 ros2 launch sparklab_gello teleop.launch.py cameras:=true            # also the cameras, to record
+```
+
+Wait for `leader homed and released` on both sides. Use terminal 2 to
+enable or disable following.
+
+```bash
 ros2 service call /gello/arm std_srvs/srv/Trigger                    # both arms follow
 ros2 service call /gello/disarm std_srvs/srv/Trigger                 # both stop
 ```
 
-One arm, with the rig already running:
+For a single leader with its driver already running, start the node in one terminal and call the service in another.
 
 ```bash
 ros2 run sparklab_gello gello --ros-args -p arm:=left
@@ -53,7 +41,7 @@ ros2 service call /gello/arm std_srvs/srv/Trigger
 3. **`/gello/arm`:** arms both arms, or neither. It is refused, with the reason,
    if a leader joint is more than 0.15 rad from its arm, if something else is
    commanding the arm, or if `joint_states` is stale.
-4. **Armed:** the leader is limp and the arm follows it, speed-limited.
+4. **Armed:** the leader is limp and the arm follows subject to speed limits.
 5. **Fault:** a bad reading, an unplugged leader or a silent driver holds the arm
    where it is. Call `/gello/arm` again. After a USB replug, restart the node first.
 6. **Ctrl-C:** the leaders fold to zero, then go limp, while the drivers park the
@@ -66,16 +54,16 @@ To record a LeRobot dataset while you drive, see
 
 ## Parameters
 
-| parameter | default | |
+| Parameter | Default | Behavior |
 |---|---|---|
 | `arm` | `left` | `left` or `right` |
-| `port` | auto | the leader's serial port; auto when only one is plugged in. The launch picks each leader by USB serial |
+| `port` | auto | the leader's serial port, auto when only one is plugged in. The launch picks each leader by USB serial |
 | `home` | `true` | match the leader to the arm at start |
 | `mirror` | `true` | while disarmed, the leader follows the arm |
-| `hold` | `false` | lock the leader's joints once you hold it still for 1 s; push a joint to release |
+| `hold` | `false` | lock the leader's joints once you hold it still for 1 s. Push a joint to release |
 
-The safety limits (speed caps, timeouts) are in `GuardLimits` in `guard.py`. They are
-simulation defaults, not yet tuned on hardware.
+`GuardLimits` in [guard.py](sparklab_gello/guard.py) contains speed and timeout
+limits. Hardware tuning is pending.
 
 ## Leader calibration
 

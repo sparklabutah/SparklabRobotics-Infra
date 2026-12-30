@@ -1,172 +1,155 @@
-# sparklab_yam
-
-The YAM-Ultra robot: the arm driver, Quest teleop, keyboard control, IK, the arm
-model, camera calibration, and `yam.launch.py`, which starts the whole rig.
-
-What `yam.launch.py` starts:
-
-```mermaid
-flowchart LR
-    quest([Quest]) <-->|"web page, video"| bridge[quest_bridge]
-    cams[cameras] -->|"/cameras/*"| bridge
-    bridge -->|"/quest/*"| teleop["yam_teleop<br/>(teleop:=true)"]
-    teleop -- "/*/arm/command<br/>/*/gripper/command" --> drivers["/left/yam_driver<br/>/right/yam_driver"]
-    drivers -- "/*/joint_states<br/>/*/ee_pose" --> teleop
-    drivers <-->|CAN| arms[[two YAM arms]]
-    drivers -->|"/tf"| tf((TF))
-    static[camera poses] -->|"/tf_static"| tf
-```
-
-```
-launch/yam.launch.py        Pi drivers, workstation cameras, Quest, camera poses and optional teleop
-launch/camera.launch.py     camera-only check, defaults to the workstation RGB-D rig
-sparklab_yam/remote_arms.py workstation router and SSH session, Pi driver supervisor
-config/                     this rig's settings: see config/README.md
-sparklab_yam/driver.py      the arm driver (one per arm)
-sparklab_yam/base.py        ROS bridge to the LinearBot base and rail
-sparklab_yam/teleop_node.py Quest teleop
-sparklab_yam/keyboard.py    keyboard control, one joint at a time
-sparklab_yam/calibration.py camera-to-arm calibration
-sparklab_yam/ik/            inverse kinematics
-sparklab_yam/model/         the arm model
-```
+# YAM-Ultra arm control
 
 ## Starting the rig
 
-Run from the workstation repository root in the `sparklab-jazzy` environment
-with `install-jazzy/setup.bash` sourced. Keep the workspace clear. The grippers
-home and arms move to rest at startup. Ctrl-C requests parking before torque off.
+**Startup moves both arms and homes the grippers.** Have an operator present,
+clear both workspaces and check [power and CAN](../../HANDOVER_LINEARBOT.md).
+Use one launch. The launch starts both drivers, camera capture, static TF
+and the [Quest bridge](../sparklab_quest/README.md).
 
-The default launch starts a workstation Zenoh router on loopback port 7447,
-all three USB cameras, TF, Quest and optional teleop. It connects by SSH to
-`i2rt@10.195.64.109`, forwards the router to Pi loopback port 17447 and runs
-both drivers there with the workstation's current `yam.yaml`. No second launch
-or separate router is needed. If clock skew exceeds 100 ms the Pi supervisor
-sets the robot clock from the workstation using passwordless sudo.
-Do not run a second driver or the LinearBot launch on the same arms.
-
-For LeRobot or ROS tools in a separate workstation terminal, run these
-commands from the Infra root after starting the real rig.
+On the workstation, from the repository root in a fresh terminal, run
 
 ```bash
 conda activate sparklab-jazzy
 source install-jazzy/setup.bash
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-export ZENOH_CONFIG_OVERRIDE='mode="client";connect/endpoints=["tcp/127.0.0.1:7447"]'
+ros2 launch sparklab_yam yam.launch.py
 ```
 
-`sim:=true` runs locally by default. Add `arm_host:=i2rt@10.195.64.109` to
-simulate on the Pi. Set `arm_host:=local` for local CAN. Local launches
-inherit the terminal middleware and do not start a router. Use a fresh
-terminal for simulation. For a different Pi, set `YAM_ARM_HOST=user@host`
-for launch and CAN scripts, or override the launch with `arm_host:=user@host`.
+For direct Quest control, append `teleop:=true`. Leave it off for recording,
+rollouts and other controllers. Wait for **both** drivers to report
+`at the rest pose` before issuing commands. Start a [client terminal](../../README.md#client-terminal)
+for each additional ROS tool.
 
-The default [camera profile](config/README.md) enables aligned depth on
-all three workstation cameras. The optional `cameras_pi05.yaml` profile
-uses 424×240 colour only. To select it, pass the absolute path as
-`camera_rig` and set `--robot.camera_rig=cameras_pi05.yaml` for LeRobot.
-Gaze4Collab expects top depth, so use the default profile for studies.
+| Stage | Expected behavior |
+|---|---|
+| Workstation | `remote_arms.py` starts Zenoh on loopback port 7447. SSH forwards Pi ports 17447 for arms and 17448 for cameras. |
+| Cameras | The Pi receives the [profile and presets](config/README.md). With JPEG enabled, the workstation waits for a decoded frame from every camera. |
+| Drivers | The Pi checks CAN serials, takes an exclusive lock and corrects clock skew over 100 ms. The left arm reaches rest and publishes state before the right starts. Each has 60 s to become ready. |
+| Shutdown | Ctrl-C, a driver fault, closed SSH input or 3 s without a heartbeat requests shutdown. Wait for parking to finish. A dead motor loop cannot park. |
 
-The Pi starts the left driver first. The right waits for the left to publish
-state after reaching rest. Each driver has 60 seconds to report ready. A fault
-or startup timeout requests shutdown of both. Hardware logs report the largest
-ROS callback interval and sampled age of the oldest motor feedback every ten
-seconds. The samples can miss shorter stalls between callbacks.
+Parking moves the arms. Use the physical E-stop for emergencies. Hardware
+logs report the largest ROS callback interval and sampled motor feedback age
+every 10 s. Short stalls can fall between samples.
 
-The Pi supervisor holds an exclusive session lock. A driver exit, closed SSH
-input, or three seconds without a heartbeat requests shutdown of both drivers.
-Parking can move the arms. This is not an emergency stop.
+### Launch options
 
-```bash
-ros2 launch sparklab_yam yam.launch.py                    # real arms
-ros2 launch sparklab_yam yam.launch.py teleop:=true       # + Quest teleop
-ros2 launch sparklab_yam yam.launch.py sim:=true viewer:=true cameras:=false
-```
+For local MuJoCo without physical devices, use a fresh Jazzy shell and run
+`ros2 launch sparklab_yam yam.launch.py sim:=true viewer:=true cameras:=false`.
+For headless Pi simulation, use `sim:=true arm_host:=linearbot cameras:=false`.
+With `cameras:=true` simulation still opens real cameras. The viewer applies
+to local simulation only.
 
-| argument | default | |
+| Argument | Default | Effect |
 |---|---|---|
 | `arm_host` | `auto` | Pi for hardware, local for simulation |
-| `camera_rig` | `config/cameras.yaml` | camera publisher configuration |
+| `camera_rig` | `config/cameras_pi05.yaml` | camera publisher configuration |
 | `quest_rig` | `camera_rig` | views available to Quest |
 | `sim` | `false` | simulated arms instead of CAN |
 | `viewer` | `false` | a MuJoCo window per simulated arm |
 | `cameras` | `true` | start the camera node |
 | `teleop` | `false` | start Quest teleop |
 | `certfile`, `keyfile` | `./cert.pem`, `./key.pem` | HTTPS certificate for the headset page |
+| `mobile` | `false` for YAM, `true` for LinearBot | Include the base bridge on hardware |
+| `base_host` | `auto` | Forward the Pi vendor server or use an explicit RPC host |
+
+`YAM_ARM_HOST=user@host` overrides the default SSH target for launch and CAN
+scripts. Use `arm_host:=local` for workstation CAN. Local launches inherit the
+shell middleware, read the camera profile locally and start no router.
 
 ## The driver
 
-One per arm, in the `/left` or `/right` namespace.
+Use `left` or `right` for `<arm>`. All joint targets are absolute radians in
+joint order. The gripper ranges from 0 (closed) to 1 (open).
 
-| name | | |
+| ROS name | Type | Direction and units |
 |---|---|---|
-| `joint_states` | out | joints 1–6 + gripper, 100 Hz |
-| `ee_pose` | out | gripper pose (`tool0`) in the arm's base frame; also on `/tf` |
-| `arm/command` | in | 6 joint targets, rad |
-| `gripper/command` | in | 0 closed .. 1 open |
-| `park` | service | fold the arm to all zeros and hold it |
-| `zero_gravity` | service (`SetBool`) | `true`: the arm floats, commands are ignored; `false`: hold where it is |
+| `/<arm>/joint_states` | `JointState` | Output, six joints and gripper at 100 Hz |
+| `/<arm>/ee_pose` | `PoseStamped` | Output, `tool0` in the arm base frame, also on `/tf` |
+| `/<arm>/arm/command` | `Float64MultiArray` | Input, six joint targets |
+| `/<arm>/gripper/command` | `Float64` | Input, normalized opening |
+| `/<arm>/park` | `Trigger` | Fold to zero and hold |
+| `/<arm>/zero_gravity` | `SetBool` | True allows hand guidance and ignores commands. False holds the current pose. |
 
-- **Every command is clamped:** no joint moves more than `max_step` (0.133 rad
-  for joints 1–3, 0.15 for 4–6) from where it is.
-- **On start** the gripper homes itself, then the arm ramps to the rest pose
-  `[0, 0.5, 1.0, -1.0, 0, 0]` (`rest_on_start`), ignoring commands until it is
-  there. The upper arm swings up to 28 cm behind the base on the way: keep it clear.
-- **On Ctrl-C** it parks, then cuts torque.
-- **If the motors stop responding**, `joint_states` stops.
+[Driver parameters](config/yam.yaml) apply on startup. With `rest_on_start`
+enabled, the driver ignores commands during its ramp to
+[`DEFAULT_Q_REST`](sparklab_yam/model/kinematics.py), currently six zeros.
+It clamps each target relative to measured position by 0.133 rad for joints
+1–3 and 0.15 rad for joints 4–6. If motor communication fails, state
+publication stops. [Recovery instructions](../../HANDOVER_LINEARBOT.md#can-and-ssh-recovery).
 
-Settings are in `config/yam.yaml`. To tune one arm only, put the line under
-`/left/yam_driver` or `/right/yam_driver`. `kp`, `kd` and `velocity_feedforward`
-set how tightly the arm tracks its commands; GELLO teleop raises them
-([why](../../DESIGN.md#wrist-gains-and-velocity-feed-forward-in-teleoplaunchpy)).
+### Tuning
 
-**Gravity compensation.** If the arm sinks in zero gravity, raise
-`zero_gravity_comp_factor`; if it drifts up, lower it, in steps of about 0.05,
-mostly on joints 2, 3 and 5. `gravity_comp_factor` does the same while holding
-position. After changing the gripper, set `ee_mass` first (0.953 for the long
-fin-ray gripper; 0 for i2rt's stock one).
+For a [client terminal](../../README.md#client-terminal) with a clear workspace,
+`ros2 service call /left/park std_srvs/srv/Trigger` requests a left-arm park.
+For hand guidance, support the arm before calling
+`ros2 service call /left/zero_gravity std_srvs/srv/SetBool "{data: true}"`.
+Pass `false` to return to position hold.
+
+Set per-arm overrides under `/left/yam_driver` or `/right/yam_driver`.
+`kp`, `kd` and `velocity_feedforward` affect tracking. See
+[GELLO overrides](../../DESIGN.md#wrist-gains-and-velocity-feed-forward-in-teleoplaunchpy).
+
+Set `ee_mass` for the fitted gripper first (0.953 for the long fin-rays,
+0 for the stock configuration). `gravity_comp_factor` applies during position
+control. For hand guidance, support the arm and adjust `zero_gravity_comp_factor`
+in steps of about 0.05, primarily on joints 2, 3 and 5. Increase for sinking,
+decrease for upward drift.
 
 ## LinearBot
 
-The standard LinearBot wiring uses [yam.launch.py](#starting-the-rig).
-The optional `linearbot.launch.py` is an experimental mobile configuration
-for a robot computer with the full ROS workspace, local CAN, wrist cameras,
-and an existing Zenoh router. It launches both drivers itself. Never run
-it alongside the standard rig.
+The mobile launch uses the same Pi, three cameras, arm drivers and workstation
+clients as the standard rig. It adds a bridge to the Pi's vendor server.
+Use **one** launch at a time. Ordinary arm sessions do not need this server.
 
-The mobile launch uses `cameras_pi05_wrist.yaml` on the robot. For its top
-view, a workstation on the same ROS graph runs
-`ros2 launch sparklab_yam camera.launch.py camera_rig:="$PWD/src/sparklab_yam/config/cameras_pi05_top.yaml"`.
-Quest and the `linearbot` LeRobot plugin use the combined RGB profile.
+**The rail homes when the vendor controller starts.** With an operator present,
+a connected gamepad and the rail clear, run these commands in a separate
+terminal. Leave the vendor process running during the mobile session.
 
-The mobile bridge expects the vendor's `flow_base_controller.py` on
-`can_base` (rail homes at startup), reachable at `base_host` on port 11323.
+```bash
+ssh linearbot
+cd ~/i2rt
+SDL_VIDEODRIVER=dummy PYTHONPATH="$PWD" .venv/bin/python i2rt/flow_base/flow_base_controller.py --channel can_base
+```
+
+From the workstation repository root, with both arms clear, run
+
+```bash
+conda activate sparklab-jazzy
+source install-jazzy/setup.bash
+ros2 launch sparklab_yam linearbot.launch.py
+```
+
+The default SSH session checks for the server on Pi port 11323 before
+starting the arms, then forwards it to workstation loopback port 11323.
+`base_host:=HOST` selects a directly reachable server and bypasses the tunnel
+and check. `sim:=true` skips the base and rail entirely. Stop the ROS launch
+first and wait for parking, then stop the vendor server separately.
+Base axis signs and rail motion still need physical validation.
 See [base and rail design](../../DESIGN.md#linearbot) for version assumptions.
 
-| topic | | |
+| Topic | Direction | Message |
 |---|---|---|
-| `/base/cmd_vel` | in | `Twist`: m/s, rad/s; +x ahead, +y left, +z CCW |
+| `/base/cmd_vel` | in | `Twist` in m/s and rad/s (+x forward, +y left, +z CCW) |
 | `/base/odom` | out | `Odometry`, `odom` → `base_link` |
-| `/rail/command` | in | `Float64`: rail motor velocity, rad/s, positive up |
+| `/rail/command` | in | `Float64` rail motor velocity in rad/s, positive up |
 | `/rail/joint_states` | out | rail motor angle (rad) and velocity |
 
-Commands must repeat at least every 0.25 s. When they stop, the gamepad has the base again;
-holding its Left2 overrides them. `signs` (default `[1, -1, -1]`) maps the server's x, y, theta
-to ROS axes: check it with slow commands, wheels off the ground, before relying on it.
+Commands must repeat at least every 0.25 s. When they stop, the gamepad has the base again.
+Holding Left2 overrides them. `signs` (default `[1, -1, -1]`) maps the server's x, y, theta
+to ROS axes. Validate with slow commands and the wheels off the ground.
 
 ## Quest teleop
 
+Start with `teleop:=true` and open the [headset page](../sparklab_quest/README.md#running).
+The controllers start disarmed. The page sliders adjust the scales from `yam.yaml`.
+
 | control | does |
 |---|---|
-| **B/Y** | arm / disarm. Starts disarmed; disarming sends the arms home |
+| **B/Y** | Enable or disable control. Disarming sends the arms home |
 | **Grip** (hold) | clutch: the arm follows your hand only while held |
 | **Trigger** | close the gripper |
 | **A/X** (hold) | precision mode: slower, finer motion |
 | **Thumbstick click** | send that arm home |
-
-Home is the rest pose. Speeds and scales are in `config/yam.yaml`; the headset
-page's sliders change the scales live. Don't run it while recording or running
-a policy; those bring their own teleoperator.
 
 ## Keyboard
 
@@ -181,16 +164,19 @@ ros2 run sparklab_yam keyboard --ros-args -p step:=0.05 -p arm:=right
 | `a s d f g h` | joint 1–6 **−** |
 | `z` / `x` | open / close the gripper |
 | space | switch arm |
-| Ctrl-C | quit; the arm holds where it is |
+| Ctrl-C | Quit. The arm holds where it is |
 
 ## Calibrating a camera
 
-Finds where a camera sits relative to an arm, with the lab's ChArUco board
-(24 × 17 squares of 15 mm, already set in `config/yam.yaml`). Redo it whenever a
-camera moves.
+Recalibrate after moving a camera. The lab ChArUco board has 24 × 17
+squares, 15 mm sides and 11 mm markers. Check `config/yam.yaml`.
 
-1. Start the rig without teleop.
-2. Start the calibration for one camera:
+1. Start YAM without teleop. Support the selected arm before hand guidance.
+2. For a wrist camera, leave the board on the table about 20 cm from the
+   lens. For the top view, clamp the board to the gripper within about 50 cm
+   of the camera.
+3. In a [client terminal](../../README.md#client-terminal), set `P` and run
+   **one** calibration command per session.
 
    ```bash
    P="--ros-args --params-file src/sparklab_yam/config/yam.yaml"
@@ -200,25 +186,20 @@ camera moves.
    ros2 run sparklab_yam calibrate $P -p mode:=eye_to_hand -p arm:=right -p camera:=top -p output:=calibration_top_right.yaml
    ```
 
-   For a wrist camera the board lies still on the table, about 20 cm away. For
-   the top camera it is clamped to the gripper, within about 50 cm.
-3. The arm floats: guide it by hand, and support it the first time. Watch the
-   detection on `/calibration/image` in Foxglove.
-4. Capture 10–20 poses. Move, hold still, press **Enter**. Tilt and turn the
-   gripper a lot, not just slide it. `u` drops the last capture; `s` saves;
-   `q` quits.
-5. Aim for an **error** under about 1 px and a few mm. A warning means you need
-   more rotation.
-6. Copy `translation_m` and `quaternion_xyzw` from the saved
-   `calibration_<camera>.yaml` into [`config/extrinsics.yaml`](config/extrinsics.yaml)
-   and restart the launch.
+4. Watch `/calibration/image` in Foxglove. Guide the floating arm by hand.
+   Capture 10–20 poses with substantial rotation about different axes.
+   Hold still and press Enter for each sample. Use `u` to undo.
+5. Aim for under 1 px reprojection error and a few millimeters of positional
+   error. Add rotation if the solver warns about insufficient spread.
+   **Press `s` to save.** `q` and Ctrl-C discard unsaved captures.
+6. Update [extrinsics.yaml](config/extrinsics.yaml) with `translation_m` and
+   `quaternion_xyzw` for the matching parent and child. The top camera has
+   one parent, `left_base`. Compute `T_left_right = T_left_top @ inv(T_right_top)`
+   from both top captures. Restart the launch to publish the new transforms.
 
-Save with `s` before quitting: `q` and Ctrl-C discard the captures. If
-`calibrate` is killed, the arm keeps floating until
+If calibration dies while the arm floats, support it and call the service for
+that arm. For the left arm use
 `ros2 service call /left/zero_gravity std_srvs/srv/SetBool "{data: false}"`.
 
-## More
-
-- [`ik/`](sparklab_yam/ik/README.md): the inverse kinematics
-- [`model/`](sparklab_yam/model/README.md): the arm model
-- [`config/`](config/README.md): cameras and rig settings
+See [IK](sparklab_yam/ik/README.md), [arm geometry](sparklab_yam/model/README.md)
+and [calibration measurements](../../DESIGN.md#camera-calibration).

@@ -35,7 +35,7 @@ import rclpy
 import yaml
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
-from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
+from sensor_msgs.msg import CameraInfo, CompressedImage, Image, PointCloud2, PointField
 
 from .apply_presets import apply as apply_preset
 
@@ -106,6 +106,7 @@ class CameraNode(Node):
     def __init__(self) -> None:
         super().__init__("cameras")
         rig = Path(self.declare_parameter("rig", "").value)
+        self._jpeg = self.declare_parameter("jpeg_quality", 0).value
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
         self._pipes: list = []
@@ -119,9 +120,13 @@ class CameraNode(Node):
                 self.get_logger().error(f"camera {cam_id} ({cfg['serial']}) not opened: {e}")
                 continue
             streams = STREAMS if cfg.get("depth", True) else ("color",)
-            pubs = {s: (self.create_publisher(Image, f"/cameras/{cam_id}/{s}/image_raw", 1),
-                        self.create_publisher(CameraInfo, f"/cameras/{cam_id}/{s}/camera_info", 1))
-                    for s in streams}
+            pubs = {}
+            for stream in streams:
+                topic = f"/cameras/{cam_id}/{stream}"
+                compressed = stream == "color" and self._jpeg
+                image = self.create_publisher(CompressedImage if compressed else Image,
+                                              topic + ("/image_raw/compressed" if compressed else "/image_raw"), 1)
+                pubs[stream] = (image, self.create_publisher(CameraInfo, topic + "/camera_info", 1))
             if "depth" in streams:
                 pubs["points"] = self.create_publisher(PointCloud2, f"/cameras/{cam_id}/points", 1)
             thread = threading.Thread(target=self._loop, args=(cam_id, cfg, pipe, profile, pubs),
@@ -196,7 +201,15 @@ class CameraNode(Node):
                 published.append(("depth", (mm, "16UC1")))
             for stream, (frame, encoding) in published:
                 image_pub, info_pub = pubs[stream]
-                image_pub.publish(_image(frame, encoding, info.header.stamp, cam_id))
+                if stream == "color" and self._jpeg:
+                    ok, data = cv2.imencode(".jpg", cv2.cvtColor(frame, cv2.COLOR_RGB2BGR),
+                                           [cv2.IMWRITE_JPEG_QUALITY, self._jpeg])
+                    if not ok:
+                        continue
+                    image_pub.publish(CompressedImage(header=info.header, format="rgb8; jpeg compressed bgr8",
+                                                      data=array.array("B", data.tobytes())))
+                else:
+                    image_pub.publish(_image(frame, encoding, info.header.stamp, cam_id))
                 info_pub.publish(info)
             if depth_on and pubs["points"].get_subscription_count() and last_frame_t - last_cloud_t >= 1.0 / CLOUD_HZ:
                 last_cloud_t = last_frame_t

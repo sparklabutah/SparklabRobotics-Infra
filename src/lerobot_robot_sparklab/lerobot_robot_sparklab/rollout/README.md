@@ -1,37 +1,44 @@
-# rollout
+# Live policy control
 
-Runs a policy like `lerobot-rollout`, but lets you change its task, pause it or
-send the arms home while it runs, without reloading the model. Works on the real
-arms and the Isaac twin.
-
-```
-live.py   the rollout loop and its /rollout/* interface
-```
-
-## Using it
+[Setup and checkpoint selection](../../../../scripts/README.md#run-a-policy)
+apply to both YAM and Isaac. Use one client terminal for the policy and
+another on the same ROS graph for status and commands.
 
 ```bash
-./scripts/rollout.sh --mode=live
+./scripts/rollout.sh --mode=live --start-held=true
+```
 
-ros2 topic pub --once /rollout/task std_msgs/msg/String "{data: 'pick up the scissors'}"
-ros2 service call /rollout/reset std_srvs/srv/Trigger
+The default starts unheld. Starting held prevents policy steps until a task
+or resume arrives. Hardware startup and parking can still move the arms.
+
+```bash
 ros2 topic echo /rollout/status
 ```
 
-Or use the web page: [`../harness/`](../harness/README.md).
+Use the [harness](../harness/README.md) or send a command from another
+terminal. **A task can move the arms immediately.** Reset also moves them.
 
-| name | | |
+```bash
+ros2 topic pub --once /rollout/task std_msgs/msg/String "{data: 'pick up the scissors'}"
+ros2 service call /rollout/reset std_srvs/srv/Trigger
+```
+
+## ROS interface
+
+All services use `std_srvs/srv/Trigger`. A response acknowledges the request.
+Check status for completion between policy ticks.
+
+| Name | Interface | Effect |
 |---|---|---|
-| `/rollout/task` | topic in | new task; takes effect at once, dropping queued actions |
+| `/rollout/task` | String input | Replace the task and drop queued actions |
 | `/rollout/reset` | service | send the arms home, clear queued actions, wait for a new task |
 | `/rollout/home` | service | send the arms home and wait |
 | `/rollout/park` | service | park the arms and wait |
 | `/rollout/pause`, `/rollout/resume` | service | stop / continue stepping the policy |
 | `/rollout/quit` | service | end the rollout |
-| `/rollout/status` | topic out | JSON: task, paused, held, ticks, resets, cameras |
+| `/rollout/status` | String output | 2 Hz JSON with task, paused, held, ticks, resets, cameras |
 | `/rollout/state`, `/rollout/images/<cam>/compressed` | topic out | what the policy was shown |
 
-Services answer at once; the loop carries them out between ticks. After `reset`,
-`home` or `park` the arms hold still until you send a task or `resume`. Going home
-is a smooth 5 s move (`--home-duration`, `--home`).
-`--start-held=true` loads the model and holds until a task or `resume`, for starting each run by hand.
+Reset, home and park hold until the next task or resume. Home defaults to
+a 5 s move. Set `--home-duration` and `--home` to override it. `--publish-every`
+controls how often the policy input is published.

@@ -4,14 +4,17 @@ set -uo pipefail
 case ${1:-} in
     --local) ;;
     "") exec env -u LD_LIBRARY_PATH ssh -T -o BatchMode=yes -o ConnectTimeout=6 -- \
-        "${YAM_ARM_HOST:-i2rt@10.195.64.109}" bash -s -- --local < "$0" ;;
+        "${YAM_ARM_HOST:-linearbot}" bash -s -- --local < "$0" ;;
     *) echo "Usage: $0 [--local]" >&2; exit 2 ;;
 esac
 
 echo "CAN host: $(hostname)"
+if command -v vcgencmd >/dev/null; then vcgencmd get_throttled; fi
 status=0
 
-for i in can_left can_right; do
+interfaces=(can_left can_right)
+if [[ -d /sys/class/net/can_base ]]; then interfaces+=(can_base); fi
+for i in "${interfaces[@]}"; do
     echo "════════════════════ $i ════════════════════"
     if ! ip link show "$i" &>/dev/null; then
         echo "  NOT PRESENT (adapter unplugged or arm unpowered)"
@@ -34,7 +37,7 @@ done
 
 echo
 echo "════════════════════ kernel log ════════════════════"
-dmesg 2>/dev/null | grep -iE "can[0-9_]|gs_usb|bus-off|over-current|USB disconnect|under-voltage" | tail -15 \
+(dmesg 2>/dev/null || sudo -n dmesg 2>/dev/null) | grep -iE "can[0-9_]|gs_usb|bus-off|over-current|USB disconnect|under.?voltage|voltage normalised" | tail -15 \
     || echo "  (no matching kernel messages available)"
 
 cat <<'EOF'

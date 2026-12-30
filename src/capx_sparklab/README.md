@@ -1,88 +1,71 @@
-# capx_sparklab
+# cap-x planning and perception
 
-cap-x on the rig: an LLM writes Python against
-typed tools (perceive, plan a grasp, move, hand over) that run on both arms.
-cap-x itself stays in its own checkout, `../cap-x` next to this repo (set `CAPX=`
-for another); this package is the robot side.
-
-```mermaid
-flowchart LR
-    llm([LLM agent]) -->|tool calls| env["capx_yam_env<br/>(cuRobo planning)"]
-    sam([SAM3 server]) <--> env
-    ggx([GraspGenX server]) <--> env
-    cams[cameras] -->|"/cameras/*, /tf_static"| env
-    env -- "/*/arm/command<br/>/*/gripper/command" --> drivers["yam_driver x2"]
-    drivers -- "/*/joint_states" --> env
-    env -->|"/capx/*<br/>/*/robot_description"| fox[Foxglove]
-```
-
-Everything here runs under [`scripts/capx_python.sh`](../../scripts/capx_python.sh),
-which puts cap-x's GPU stack and this workspace's ROS 2 in one Python.
+**Compatibility limits** — The [launcher](../../scripts/capx_python.sh) sources
+the Humble `install/setup.bash` overlay. The Pi rig uses Jazzy and Zenoh.
+Use the [Isaac twin](../sparklab_sim/README.md#the-digital-twin) for the
+documented DDS workflow. The current Pi RGB profile lacks the depth required
+for collision planning. The cap-x model also uses stock fingers while the
+physical rig has long fin-rays. Resolve those differences before hardware use.
 
 ## Running a session
 
-1. **The rig**, without teleop: `ros2 launch sparklab_yam yam.launch.py`.
-2. **The perception servers**, each in its own terminal:
+Use a separate terminal for each long-running process. In each cap-x terminal
+activate `sparklab-ros`. The wrapper uses the Python 3.12 environment in
+`../cap-x/.venv`. Set `CAPX` for a different checkout.
+
+1. Start the Isaac ROS twin on domain 42. In the agent terminal set
+   `export ROS_DOMAIN_ID=42`. Keep the physical rig disconnected from this graph.
+2. Start the perception servers. Set the paths in both terminals.
 
    ```bash
-   CAPX=../cap-x G=../cap-x/capx/third_party/GraspGenX
+   export CAPX="${CAPX:-../cap-x}"
+   G="$CAPX/capx/third_party/GraspGenX"
    ./scripts/capx_python.sh $CAPX/capx/serving/launch_sam3_server.py --port 8114
    ./scripts/capx_python.sh $G/client-server/graspgenx_server.py --port 5556 \
        --config $G/ext/graspgenx_checkpoints/GraspGenXModel/release/gen/config.yaml \
        --assets_dir $G/ext/gripper_descriptions/gripper_descriptions/assets
    ```
 
-   SAM3's weights are gated on Hugging Face: request access, then `huggingface-cli login` once.
-3. **The model's key.** `gemini:` models read a Vertex AI service-account file from
-   `GEMINI_KEY_FILE` (default `~/.config/capx/gemini_key.json`; keep it mode 600, out
-   of the repo). OpenAI models read `OPENAI_API_KEY`.
-4. **The agent:**
+   SAM3 requires Hugging Face access to its gated weights and an authenticated account.
+3. Configure `OPENAI_API_KEY` for OpenAI or `GEMINI_KEY_FILE` for Vertex AI.
+   The default key file is `~/.config/capx/gemini_key.json`. Keep it outside
+   the repo with mode 600.
+4. Run the agent on the twin.
 
    ```bash
-   ./scripts/capx_python.sh -m capx_sparklab.agent --model gemini:gemini-3.8-flash
+   ROS_DOMAIN_ID=42 ./scripts/capx_python.sh -m capx_sparklab.agent --model gemini:gemini-3.8-flash
    ```
 
-   Open http://localhost:8090 for the dashboard (cameras, the agent's steps, and where
-   you type instructions) and http://localhost:8081 for the 3D view.
+Open http://localhost:8090 for chat and cameras. `--cameras` selects views
+(default `top`). `--silent` disables speech. Ctrl-C requests parking, which
+can move both arms with any held object.
 
-Stop with Ctrl-C. Whenever it exits, both arms park; anything still held is folded in.
-
-`--cameras` picks what the model sees (`top` by default, `left_wrist`, `right_wrist`);
-`--silent` turns off its voice.
-
-**In Foxglove:** in a 3D panel (display frame `left_base`) add two *URDF* layers from
-the topics `/left/robot_description` and `/right/robot_description`, then turn on
+For Foxglove use frame `left_base`. Add URDF layers from
+`/left/robot_description` and `/right/robot_description`. Enable
 `/capx/perceived`, `/capx/perceived_box` and `/capx/grasps`.
 
 ## The gripper
 
-cap-x's model has i2rt's **stock** gripper, not the long fin-ray gripper now on
-the rig, so its grasps are planned for the wrong fingers. To change the gripper,
-edit the constants in [`robot/__init__.py`](capx_sparklab/robot/__init__.py), then
-rebuild and rerun the tests:
+After changing [geometry constants](capx_sparklab/robot/__init__.py), rebuild
+and test the model in a cap-x terminal.
 
 ```bash
 ./scripts/capx_python.sh -m capx_sparklab.robot.build
+./scripts/capx_python.sh -m pytest src/capx_sparklab/test
 ```
 
 ## The tools
-
-cap-x's SparkLab tools, with these differences:
 
 | tool | on this rig |
 |---|---|
 | anything that moves an arm or gripper | needs `arm_id`, `"left"` or `"right"` |
 | `get_state(arm_id=None)` | both arms when none is named |
-| `close_gripper` | returns `{final_width, effort}`; check the grasp with `view_cameras` |
-| `handover(from_arm, to_arm, height=0.30)` | new: pass a held object to the other gripper |
-| `lift(arm_id)` | new: back out of the grasp just reached |
+| `close_gripper` | returns `{final_width, effort}`. Check the grasp with `view_cameras` |
+| `handover(from_arm, to_arm, height=0.30)` | Pass a held object to the other gripper |
+| `lift(arm_id)` | Back out of the grasp just reached |
 
-Every motion is planned by cuRobo against the camera depth and the table; one that
-doesn't plan raises and nothing moves. An arm that falls 0.15 rad behind its
+cuRobo checks planned arm motion against the depth map and table. A planning
+failure raises before execution. An arm that falls 0.15 rad behind its
 trajectory stops and holds.
 
-## Tests
-
-```bash
-./scripts/capx_python.sh -m pytest src/capx_sparklab/test
-```
+See [planning limits and gripper measurements](../../DESIGN.md#cap-x-on-the-rig).

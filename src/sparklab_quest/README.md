@@ -1,40 +1,29 @@
-# sparklab_quest
-
-The Meta Quest headset. The headset opens a web page (no app); this package
-serves it and turns what it sends into ROS topics.
-
-```mermaid
-flowchart LR
-    page([headset page]) -- "poses, buttons, settings" --> bridge[quest_bridge]
-    bridge -- "vibration, status, camera video" --> page
-    bridge -->|"/quest/head/pose<br/>/quest/*/pose<br/>/quest/*/joy<br/>/quest/settings"| teleop["yam_teleop or LeRobot"]
-    teleop -->|"/quest/*/haptic<br/>/quest/*/engaged"| bridge
-    cams[cameras] -->|"/cameras/*/color/image_raw"| bridge
-```
-
-```
-sparklab_quest/bridge.py        the bridge node: serves the page, publishes /quest/*, streams camera video
-sparklab_quest/input.py         QuestInput: the latest controller state, for your own node
-sparklab_quest/buttons.py       button indices
-sparklab_quest/pose_mapping.py  the clutch: controller motion -> gripper target
-web/                            the page
-```
+# Quest headset bridge
 
 ## Running
 
-`yam.launch.py` starts the bridge. Open `https://<rig>:8443/` in the Quest browser.
+1. On the workstation, run `./scripts/make_certs.sh` once from the repository
+   root. The bridge reads `cert.pem` and `key.pem` there.
+2. Start the [YAM launch](../sparklab_yam/README.md#starting-the-rig) or the
+   [Stretch bridge](../lerobot_robot_sparklab/README.md#with-the-quest).
+3. Open `https://<workstation-LAN-IP>:8443/` in the headset browser. On the
+   lab LAN the workstation address is `10.195.64.140`. Verify the certificate
+   and enter VR. No headset app is required.
 
-The headset only allows VR on a secure page. Make a certificate once with
-`./scripts/make_certs.sh` and accept it once in the headset browser. Over a USB
-cable (`adb reverse tcp:8443 tcp:8443`), plain `http://localhost:8443` works.
+Without a readable certificate pair the bridge serves HTTP. For USB development
+with that mode, run `adb reverse tcp:8443 tcp:8443` and open `http://localhost:8443`.
+
+[bridge.py](sparklab_quest/bridge.py) serves the page and camera video.
+[input.py](sparklab_quest/input.py) exposes controller state.
+[pose_mapping.py](sparklab_quest/pose_mapping.py) maps clutch motion to targets.
 
 ## Topics
 
-| topic | type | |
+| Topic | Type | Content |
 |---|---|---|
 | `/quest/head/pose` | `PoseStamped` | headset pose |
 | `/quest/<arm>/pose` | `PoseStamped` | controller pose, at your wrist |
-| `/quest/<arm>/joy` | `Joy` | buttons (pressed) and axes: each button's value (0..1), indexed as below, then from 8 the gamepad's axes (`buttons.STICK_X`, `STICK_Y`: -1..1) |
+| `/quest/<arm>/joy` | `Joy` | Pressed flags and analog values (0–1). Stick axes 10 and 11 range from −1 to 1. |
 | `/quest/settings` | `String` | JSON of the page's sliders |
 | `/quest/<arm>/haptic` | `Float32` | vibration strength 0..1, from teleop |
 | `/quest/<arm>/engaged` | `Bool` | clutch held, from teleop |
@@ -48,9 +37,11 @@ floor. Quaternions are `[x, y, z, w]`.
 | `GRIP` | 1 | clutch |
 | `THUMBSTICK` | 3 | send the arm home |
 | `A_X` | 4 | precision mode |
-| `B_Y` | 5 | arm / disarm; start / end a recording episode |
+| `B_Y` | 5 | Enable or disable YAM teleop, or toggle recording |
 
-## Reading the Quest from your own node
+## Read controller state
+
+Use `left` or `right` for `<arm>`. Ignore poses older than 0.2 s.
 
 ```python
 from sparklab_quest import buttons
