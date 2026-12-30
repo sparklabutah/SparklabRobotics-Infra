@@ -23,6 +23,8 @@ from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from sparklab_yam.camera_rig import on_pi, pi_host
+
 
 def _static_tf(t: dict) -> Node:
     x, y, z = map(str, t["translation"])
@@ -32,18 +34,35 @@ def _static_tf(t: dict) -> Node:
                            "--frame-id", t["parent"], "--child-frame-id", t["child"]])
 
 
-def _arms(context, params, drivers, clients):
+def _arms(context, params, drivers, clients, camera=None):
     sim = IfCondition(LaunchConfiguration("sim")).evaluate(context)
     host = LaunchConfiguration("arm_host").perform(context)
     if host == "auto" and not sim:
-        host = os.environ.get("YAM_ARM_HOST") or "i2rt@10.195.64.109"
-    if host == "local" or (sim and host == "auto"):
+        host = pi_host()
+    local = host == "local" or (sim and host == "auto")
+    mobile = not sim and IfCondition(LaunchConfiguration("mobile")).evaluate(context)
+    tunnel_base = False
+    if mobile:
+        base_host = LaunchConfiguration("base_host").perform(context)
+        tunnel_base = not local and base_host == "auto"
+        bridge = Node(package="sparklab_yam", executable="base", name="flow_base",
+                      parameters=[{"host": "127.0.0.1" if base_host == "auto" else base_host}])
+        clients = [*clients, bridge]
+    remote_rig = []
+    if IfCondition(LaunchConfiguration("cameras")).evaluate(context):
+        rig = LaunchConfiguration("camera_rig").perform(context)
+        if not local and on_pi(rig):
+            remote_rig = [rig]
+        elif camera is not None:
+            clients = [camera, *clients]
+    if local:
         return drivers + clients
     if os.environ.get("ROS_DISTRO") != "jazzy":
         raise RuntimeError("Pi arms require Jazzy. In a fresh shell activate sparklab-jazzy "
                            "and source install-jazzy/setup.bash")
     session = ExecuteProcess(cmd=[sys.executable, "-m", "sparklab_yam.remote_arms", host, params,
-                                  "sim" if sim else "hardware"], output="both", sigterm_timeout="35",
+                                  "sim" if sim else ("mobile" if tunnel_base else "hardware"),
+                                  *remote_rig], output="both", sigterm_timeout="35",
                              on_exit=[Shutdown(reason="Pi arm session ended")])
     # Zenoh clients fail immediately if they race the SSH tunnel.
     def ready(event):
@@ -63,6 +82,10 @@ def generate_launch_description() -> LaunchDescription:
     params = str(config / "yam.yaml")
     arg = LaunchConfiguration
     args = [
+        DeclareLaunchArgument("mobile", default_value="false",
+                              description="Include the base and rail bridge on hardware"),
+        DeclareLaunchArgument("base_host", default_value="auto",
+                              description="auto tunnels the Pi base server, or give a direct RPC host"),
         DeclareLaunchArgument("arm_host", default_value="auto",
                               description="SSH target for Pi drivers, local, or auto (local in simulation)"),
         DeclareLaunchArgument("sim", default_value="false",
@@ -71,8 +94,8 @@ def generate_launch_description() -> LaunchDescription:
                               description="MuJoCo window per simulated arm (sim only)"),
         DeclareLaunchArgument("cameras", default_value="true",
                               description="publish the RealSense cameras"),
-        DeclareLaunchArgument("camera_rig", default_value=str(config / "cameras.yaml"),
-                              description="RealSense cameras attached to this computer"),
+        DeclareLaunchArgument("camera_rig", default_value=str(config / "cameras_pi05.yaml"),
+                              description="RealSense YAML with capture host and stream settings"),
         DeclareLaunchArgument("quest_rig", default_value=arg("camera_rig"),
                               description="All camera topics available to the headset, including remote views"),
         DeclareLaunchArgument("teleop", default_value="false",
@@ -89,11 +112,10 @@ def generate_launch_description() -> LaunchDescription:
         for side in ("left", "right")
     ]
     static_tf = [_static_tf(t) for t in yaml.safe_load((config / "extrinsics.yaml").read_text())["transforms"]]
+    camera = Node(package="sparklab_cameras", executable="cameras", name="cameras",
+                  parameters=[{"rig": arg("camera_rig")}])
     clients = [
         *static_tf,
-        Node(package="sparklab_cameras", executable="cameras", name="cameras",
-             parameters=[{"rig": arg("camera_rig")}],
-             condition=IfCondition(arg("cameras"))),
         Node(package="sparklab_quest", executable="bridge", name="quest_bridge",
              parameters=[{"rig": arg("quest_rig"),
                           "certfile": arg("certfile"), "keyfile": arg("keyfile")}]),
@@ -101,4 +123,4 @@ def generate_launch_description() -> LaunchDescription:
              parameters=[params], sigterm_timeout="20",
              condition=IfCondition(arg("teleop"))),
     ]
-    return LaunchDescription([*args, OpaqueFunction(function=_arms, args=[params, drivers, clients])])
+    return LaunchDescription([*args, OpaqueFunction(function=_arms, args=[params, drivers, clients, camera])])

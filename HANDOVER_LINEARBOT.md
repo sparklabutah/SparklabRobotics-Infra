@@ -1,51 +1,83 @@
-# LinearBot handover
+# LinearBot operations
+
+Use [standard YAM startup](README.md#start-the-lab-rig) for arm control.
+For the base and rail, follow [mobile startup](src/sparklab_yam/README.md#linearbot).
+Use a single launch for the rig.
+
+## LinearBot access over the lab LAN
+
+The LinearBot Pi joins `sparklab50` over Wi-Fi. Leave the USB cameras and CAN adapters on
+the robot. Run ROS commands on the workstation. Neither internet access nor
+a desktop session is required to run the rig.
+
+| From the workstation | Command |
+|---|---|
+| Open a shell on the Pi as `i2rt` | `ssh linearbot` |
+| Check unattended SSH access | `ssh -o BatchMode=yes linearbot hostname` |
+| Open the Pi desktop from a graphical terminal | `linearbot-desktop` or the **LinearBot Desktop** menu entry |
+| Test desktop video from a shell without a display | `linearbot-desktop --check` |
+| Check desktop services | `ssh linearbot 'systemctl --user status linearbot-desktop linearbot-view'` |
+| Check the Pi power flags and CAN links from the repo root | `./scripts/can_health.sh` |
+
+`linearbot-desktop` runs TigerVNC on the workstation and tunnels a private
+Pi socket through SSH. It shows a separate virtual desktop. Run it directly,
+without an `ssh` prefix. If you see `Can't open display`, open a terminal in
+your graphical workstation session. Closing the viewer leaves ROS running.
+
+SSH configuration and the desktop launcher are per Linux account. On a new
+account, add the following block to `~/.ssh/config` and use that account's
+own authorized SSH key. If DHCP changes the Pi address, update `HostName`
+in each account. Verify the Pi host key on first login and run the unattended
+check above before launching.
+
+```sshconfig
+Host linearbot
+    HostName 10.195.64.109
+    User i2rt
+```
+
+On a new graphical workstation account with TigerVNC Viewer installed, run
+`install -Dm755 scripts/linearbot-desktop ~/.local/bin/linearbot-desktop` from
+the repo root. Ensure `~/.local/bin` is on your PATH or use
+`./scripts/linearbot-desktop` directly.
 
 ## Standard wiring
 
 | Host | Connections | Processes |
 |---|---|---|
-| Workstation | Both D405 wrists and the D435F top camera directly on USB 3 | Cameras, static TF, Quest, Zenoh router, LeRobot and the study interface |
-| LinearBot Pi 5 | Left and right CAN adapters | Two YAM drivers under the SSH supervisor |
+| Workstation | Network link to Pi | Static TF, Quest, Zenoh router, LeRobot and study interface |
+| LinearBot Pi 5 | Both CAN adapters and three passive cables on a USB 2 camera hub | YAM drivers and RGB camera publisher |
 | LinearBot base | Dedicated `can_base` adapter | Separate vendor controller for the base and rail |
 
-Leave the cameras on the workstation. With cameras on the Pi hub, USB
-over-current and disconnects coincided with adapters entering DFU mode.
-The current setup needs no powered camera hub. The RGB-D profile in
-[`cameras.yaml`](src/sparklab_yam/config/cameras.yaml) uses 640×480 for both
-wrists and 1280×720 for the top, all at 30 fps. An eight-second camera-only
-test received 235–237 frames per stream, including aligned depth.
+The [Pi profile](src/sparklab_yam/config/cameras_pi05.yaml) captures three RGB
+streams at 424×240, 30 fps. Check the [camera feed](src/sparklab_cameras/README.md#wiring)
+before running a policy. The [YAM supervisor](src/sparklab_yam/README.md#starting-the-rig)
+manages SSH, clock sync, driver sequencing and shutdown.
 
-## Workstation runbook
+## Power and USB
 
-Use a fresh terminal in the Infra repository. The first three commands
-check the environment and read Pi link statistics without starting drivers.
+**The Pi logged undervoltage with all cameras and both simulated arms running.**
+Voltage recovered after the test. A repeat triggered another warning. The
+cause remains unresolved. The Pi input reading tells you neither battery
+charge nor voltage at the far end of a camera cable.
 
 ```bash
-conda activate sparklab-jazzy
-source install-jazzy/setup.bash
 ./scripts/can_health.sh
+ssh linearbot 'vcgencmd get_throttled; vcgencmd pmic_read_adc | grep EXT5V'
 ```
 
-For a camera-only check, run `ros2 launch sparklab_yam camera.launch.py`
-and stop it before starting the full rig. To test local simulated arms
-without cameras, use `ros2 launch sparklab_yam yam.launch.py sim:=true cameras:=false`.
-
-**Real startup moves the arms and self-homes both grippers.** Have an operator
-present and keep the work area clear. Start one rig only.
-
-```bash
-ros2 launch sparklab_yam yam.launch.py
-```
-
-The workstation opens a Zenoh router on 127.0.0.1 port 7447 and an SSH
-reverse tunnel to Pi loopback port 17447. The supervisor checks CAN serials,
-syncs the Pi clock if needed and starts left then right. Wait for both arms
-to report rest. Ctrl-C requests parking. Let shutdown finish before restarting.
-See [YAM launch options and client environment](src/sparklab_yam/README.md#starting-the-rig).
+Compare the timestamps of kernel warnings before and after a load test.
+Historical flags can remain set after voltage recovers. Check power delivery
+and USB resets before physical operation. Stop the drivers before rewiring.
+See [transport measurements](DESIGN.md#cameras).
 
 ## Gaze4Collab rollout
 
-The sibling Gaze4Collab checkout owns its rollout scripts. From a fresh
+Stop the default launch and move all three cameras to workstation USB 3.
+The sibling Gaze4Collab checkout selects
+[`cameras_gaze4collab.yaml`](src/sparklab_yam/config/cameras_gaze4collab.yaml)
+for the launcher and follower. Both wrists use 640×480 and the top uses
+1280×720, all with aligned depth at 30 fps. From a fresh
 workstation terminal, check dependencies and both checkpoint configurations
 without opening hardware.
 
@@ -80,10 +112,11 @@ USB cable and verify discovery with
 ## CAN and SSH recovery
 
 Run the CAN scripts as your workstation user so SSH uses the same keys and
-known hosts as the launch. The default is `i2rt@10.195.64.109`. If DHCP changes
-the Pi address, set `YAM_ARM_HOST` to the new SSH target for launch and scripts.
+known hosts as the launch. The default is `linearbot`. If DHCP changes
+the Pi address, update the alias in `~/.ssh/config`. For a temporary override,
+set `YAM_ARM_HOST` for launch and scripts.
 The launch also accepts `arm_host:=user@host`. Check connectivity with
-`ssh -o BatchMode=yes i2rt@10.195.64.109 hostname`.
+`ssh -o BatchMode=yes linearbot hostname`.
 
 | Interface | Adapter serial | Pi udev rule |
 |---|---|---|
@@ -113,11 +146,21 @@ Infra root before updating the Pi.
 
 ```bash
 sha256sum src/sparklab_yam/sparklab_yam/{driver,remote_arms}.py
-ssh i2rt@10.195.64.109 'cd ~/linearbot-arms && sha256sum src/sparklab_yam/sparklab_yam/driver.py remote_arms.py'
+ssh linearbot 'cd ~/linearbot-arms && sha256sum src/sparklab_yam/sparklab_yam/driver.py remote_arms.py'
 ```
 
 The base and rail use the vendor's separate `~/i2rt` environment (0.0.1).
 The optional [mobile configuration](src/sparklab_yam/README.md#linearbot)
-uses a different camera layout and launches its own arm drivers. Base axis
-signs and rail motion still need physical validation. Keep this configuration
-separate from the standard study rig.
+uses the same rig and adds an SSH forward to the vendor server. Base axis
+signs and rail motion still need physical validation.
+
+The camera interpreter is `~/linearbot-camera/camera-python`. Its copy of
+`src/sparklab_cameras/sparklab_cameras/node.py` must support `jpeg_quality`.
+To deploy a changed publisher with all launches stopped, run from the workstation
+
+```bash
+scp src/sparklab_cameras/sparklab_cameras/node.py linearbot:linearbot-camera/src/sparklab_cameras/sparklab_cameras/node.py
+```
+
+The launch sends the selected profile and presets every time. The workstation
+waits for all three decoded streams before it starts the Pi arm supervisor.

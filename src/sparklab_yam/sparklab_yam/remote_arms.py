@@ -1,4 +1,4 @@
-"""Keep camera traffic local. Tunnel only the two Pi drivers through SSH."""
+"""Manage the workstation router and independent Pi arm and camera tunnels."""
 
 import fcntl
 import json
@@ -19,7 +19,9 @@ SERIALS = {"left": "000C004133354B0332333837", "right": "0048001333354B043233383
 CLIENT = 'mode="client";connect/endpoints=["tcp/127.0.0.1:17447"]'
 
 
-def workstation(host, params, mode):
+def workstation(host, params, mode, camera_rig=None):
+    from . import pi_cameras
+    from .camera_relay import relay
     from ament_index_python.packages import get_package_prefix
 
     # Start our own loopback router. A pre-existing router could connect this
@@ -48,20 +50,44 @@ def workstation(host, params, mode):
                 time.sleep(0.1)
         else:
             raise RuntimeError("Zenoh router did not listen")
-        session(host, params, mode, router)
+        camera = pi_cameras.start(host, camera_rig) if camera_rig else None
+        try:
+            with relay(camera_rig) as decoder:
+                if mode == "cameras":
+                    print("CAMERAS_READY", flush=True)
+                    while router.poll() is None and camera.poll() is None:
+                        if decoder and not decoder.is_alive():
+                            raise RuntimeError("Camera relay exited")
+                        time.sleep(0.5)
+                    raise RuntimeError("Camera session ended")
+                session(host, params, mode, router, camera, decoder)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            if camera:
+                pi_cameras.stop(camera)
     finally:
         router.terminate()
         router.wait(timeout=5)
 
 
-def session(host, params, mode, router):
+def session(host, params, mode, router, camera=None, decoder=None):
     domain = int(os.environ.get("ROS_DOMAIN_ID", "0"))
+    mobile = mode == "mobile"
+    if mobile:
+        mode = "hardware"
     remote = shlex.join([str(PREFIX / "bin/python"), str(ROOT / "remote_arms.py"),
                          "--pi", str(domain), mode])
+    forwards = []
+    if mobile:
+        # Refuse startup before the arm supervisor enables CAN if the vendor server is absent.
+        remote = ("ss -Hltn 'sport = :11323' | grep -q . || "
+                  "{ echo 'Start flow_base_controller.py on the Pi first' >&2; exit 1; }; exec " + remote)
+        forwards = ["-L", "127.0.0.1:11323:127.0.0.1:11323"]
     cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6",
            "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=3",
            "-o", "ServerAliveCountMax=2", "-R", "127.0.0.1:17447:127.0.0.1:7447",
-           "--", host, remote]
+           *forwards, "--", host, remote]
     config = Path(params).read_text()
     # Keep SSH alive during Ctrl-C so the drivers can finish parking.
     # RoboStack's libcrypto is incompatible with the system ssh binary.
@@ -77,6 +103,10 @@ def session(host, params, mode, router):
             raise RuntimeError("Pi tunnel did not start")
         print("ROUTER_READY", flush=True)
         while proc.poll() is None and router.poll() is None:
+            if decoder and not decoder.is_alive():
+                raise RuntimeError("Camera relay exited")
+            if camera and camera.poll() is not None:
+                raise RuntimeError("Pi camera session ended")
             proc.stdin.write(b".")
             time.sleep(0.5)
         raise RuntimeError(f"Pi arm session ended ({proc.returncode})")
@@ -156,10 +186,12 @@ def pi(domain, mode):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     signal.signal(signal.SIGHUP, signal.default_int_handler)
-    target, value, mode = sys.argv[1:]
-    if mode not in ("hardware", "sim"):
+    target, value, mode, *rig = sys.argv[1:]
+    if mode == "cameras" and target != "--pi" and len(rig) == 1:
+        workstation(target, value, mode, rig[0])
+    elif mode not in ("hardware", "sim", "mobile") or (target == "--pi" and mode == "mobile"):
         raise ValueError(mode)
-    if target == "--pi":
+    elif target == "--pi":
         pi(value, mode)
     else:
-        workstation(target, value, mode)
+        workstation(target, value, mode, *rig)

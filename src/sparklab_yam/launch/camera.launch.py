@@ -1,22 +1,31 @@
-"""Launch only the RealSense camera publisher for one rig file.
+"""Start only the selected camera rig. Pi profiles include a workstation router."""
 
-    ros2 launch sparklab_yam camera.launch.py camera_rig:=/path/to/rig.yaml
-"""
+import sys
 
-from pathlib import Path
-
-from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, Shutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
+from sparklab_yam.camera_rig import on_pi, pi_host, rig_path
+
+
+def _camera(context):
+    rig = LaunchConfiguration("camera_rig").perform(context)
+    if not on_pi(rig):
+        return [Node(package="sparklab_cameras", executable="cameras", name="workstation_cameras",
+                     parameters=[{"rig": rig}])]
+    host = LaunchConfiguration("camera_host").perform(context)
+    return [ExecuteProcess(
+        cmd=[sys.executable, "-m", "sparklab_yam.remote_arms", host, "-", "cameras", rig],
+        additional_env={"RMW_IMPLEMENTATION": "rmw_zenoh_cpp",
+                        "ZENOH_CONFIG_OVERRIDE": 'mode="client";connect/endpoints=["tcp/127.0.0.1:7447"]'},
+        output="both", sigterm_timeout="20", on_exit=[Shutdown(reason="Camera session ended")])]
+
 
 def generate_launch_description() -> LaunchDescription:
-    config = Path(get_package_share_directory("sparklab_yam")) / "config"
     return LaunchDescription([
-        DeclareLaunchArgument("camera_rig", default_value=str(config / "cameras.yaml"),
-                              description="RealSense rig YAML"),
-        Node(package="sparklab_cameras", executable="cameras", name="workstation_cameras",
-             parameters=[{"rig": LaunchConfiguration("camera_rig")}]),
+        DeclareLaunchArgument("camera_rig", default_value=str(rig_path("cameras_pi05.yaml"))),
+        DeclareLaunchArgument("camera_host", default_value=pi_host(), description="SSH target for Pi profiles"),
+        OpaqueFunction(function=_camera),
     ])

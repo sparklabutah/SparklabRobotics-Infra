@@ -12,5 +12,6 @@
 #     ./scripts/harness.sh                     # terminal 3, then http://127.0.0.1:8099/
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/yam_client.bash --auto
 
 exec ros2 run lerobot_robot_sparklab harness --port "${HARNESS_PORT:-8099}" "$@"

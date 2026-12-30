@@ -4,7 +4,7 @@ set -euo pipefail
 case ${1:-} in
     --local) ;;
     "") exec env -u LD_LIBRARY_PATH ssh -T -o BatchMode=yes -o ConnectTimeout=6 -- \
-        "${YAM_ARM_HOST:-i2rt@10.195.64.109}" bash -s -- --local < "$0" ;;
+        "${YAM_ARM_HOST:-linearbot}" bash -s -- --local < "$0" ;;
     *) echo "Usage: $0 [--local]" >&2; exit 2 ;;
 esac
 

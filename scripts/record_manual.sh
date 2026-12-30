@@ -6,6 +6,7 @@
 #   ./scripts/record_manual.sh [extra flags for record_manual]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/yam_client.bash --auto
 
 exec ros2 run lerobot_robot_sparklab record_manual \
     --robot.type=yam_ultra_bimanual \

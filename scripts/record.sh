@@ -4,6 +4,7 @@
 #     ros2 launch sparklab_yam yam.launch.py
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/yam_client.bash --auto
 
 lerobot-record \
     --robot.type=yam_ultra_bimanual \

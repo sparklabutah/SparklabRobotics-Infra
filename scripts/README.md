@@ -1,112 +1,103 @@
-# scripts
+# Workstation scripts
 
-Run from the repo root. For clients of the Pi-connected YAM rig, use a fresh
-workstation terminal after starting the [rig](../src/sparklab_yam/README.md#starting-the-rig).
+Run from the repository root. Choose the robot before opening a client.
 
-```bash
-conda activate sparklab-jazzy
-source install-jazzy/setup.bash
-export RMW_IMPLEMENTATION=rmw_zenoh_cpp
-export ZENOH_CONFIG_OVERRIDE='mode="client";connect/endpoints=["tcp/127.0.0.1:7447"]'
-```
-
-Stretch and local simulation use their own launch instructions.
-
-| script | does |
+| Target | Setup |
 |---|---|
-| `rollout.sh` | run a policy, on the real arms or in Isaac |
-| `record_manual.sh` | record a dataset; Space or B/Y starts and ends episodes |
-| `record.sh` | record a dataset with fixed-length episodes (`lerobot-record`) |
-| `stretch_record.sh` | record Stretch 4 driven by its gamepad, or the Quest with `TELEOP=stretch_quest` ([setup](../src/lerobot_robot_sparklab/README.md#stretch-4)) |
-| `stretch_quest_bridge.sh` | the Quest bridge as a Zenoh client of Stretch 4 ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
-| `stretch_quest_teleop.py` | on the robot: Quest teleop (A switches between driving with the sticks and moving the gripper, whole body) through `stretch_driver` ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
-| `stretch_quest_robot.sh` | on the robot: the driver, cameras and Quest teleop in one go ([setup](../src/lerobot_robot_sparklab/README.md#with-the-quest)) |
-| `harness.sh` | web page + AI agent in front of a running policy |
-| `make_certs.sh` | the HTTPS certificate the headset needs |
-| `can_health.sh` | read CAN counters and USB logs on the Pi |
-| `can_refresh.sh` | cycle the two arm interfaces on the Pi after the drivers stop |
-| `isaac_python.sh` | run something with Isaac Sim's Python ([sparklab_sim](../src/sparklab_sim/README.md)) |
-| `capx_python.sh` | run something with cap-x's GPU stack and ROS 2 ([capx_sparklab](../src/capx_sparklab/README.md)) |
-| `install_isaac_kernel.sh`, `start_isaac_jupyter.sh` | Isaac notebooks in VS Code |
-| `analysis/*.py` | find out why a policy misbehaves |
+| YAM on the Pi | [Launch once](../README.md#start-the-lab-rig), then use a [Jazzy client shell](../README.md#client-terminal) |
+| Stretch 4 | [Select the robot](../src/lerobot_robot_sparklab/README.md#select-the-robot-for-ros-and-recording) before using `stretch_record.sh` or `stretch_quest_bridge.sh` |
+| Isaac Sim | Use [isaac_python.sh](../src/sparklab_sim/README.md) in a clean shell |
+| cap-x | [capx_python.sh](../src/capx_sparklab/README.md) loads the legacy Humble overlay |
 
-Both CAN scripts default to SSH as `i2rt@10.195.64.109`. Override with
-`YAM_ARM_HOST=user@host` or pass `--local` for locally attached adapters.
-Run without workstation sudo. Refresh needs passwordless sudo for ip on the
-target. It refuses to run during a managed arm session. It cannot repair a
-missed motor deadline or recover an adapter in DFU.
+## LinearBot utilities
 
-For YAM, choose one launch in a separate Jazzy terminal before recording or running a policy.
+| Command | Effect |
+|---|---|
+| `./scripts/linearbot-desktop --check` | Test a desktop frame over SSH. Omit `--check` for a graphical viewer. |
+| `./scripts/can_health.sh` | Read CAN, USB and Pi power diagnostics |
+| `./scripts/can_refresh.sh` | Cycle only the two arm links after driver shutdown |
+| `source scripts/yam_client.bash` | Select the workstation Zenoh router at `127.0.0.1:7447` |
 
-```bash
-ros2 launch sparklab_yam yam.launch.py                     # real arms
-ros2 launch sparklab_yam yam.launch.py sim:=true viewer:=true cameras:=false   # no hardware
-```
+Run as your workstation user. The SSH target defaults to `linearbot`.
+Override with `YAM_ARM_HOST=user@host`. Both CAN scripts accept `--local`.
+Refresh requires passwordless `ip` privileges on the target. See
+[CAN recovery](../HANDOVER_LINEARBOT.md#can-and-ssh-recovery).
 
 ## Record a dataset
 
-Start the rig *without* `teleop:=true`; the recorder brings its own. Then:
+Start YAM **without** `teleop:=true`. Both scripts supply Quest control.
 
-```bash
-./scripts/record_manual.sh      # Space / B/Y start and end, r discards, q quits
-./scripts/record.sh             # fixed 30 s episodes
-```
+| Script | Episode controls |
+|---|---|
+| `./scripts/record_manual.sh` | Space or B/Y toggles capture, `r` discards, `q` quits. Accepts extra recorder flags. |
+| `./scripts/record.sh` | Fixed duration. Edit the dataset and task in the script before running. |
 
-Set the dataset name and task inside the script, or pass `--dataset.*` flags.
+Review the output dataset ID before recording. See
+[fields, gaze and GELLO](../src/lerobot_robot_sparklab/README.md#recording-record_manual).
 
 ## Run a policy
 
-```bash
-./scripts/rollout.sh                          # fine-tuned checkpoint on the real arms
-./scripts/rollout.sh --policy=stock-typed     # the stock checkpoint, for comparison
-./scripts/rollout.sh --mode=live              # ...and change its task while it runs
-./scripts/rollout.sh --mode=dagger            # take over with the Quest to correct it
-./scripts/rollout.sh --dry-run                # print the command only
-```
-
-Other flags pass through to `lerobot-rollout` (e.g. `--duration=120`).
-
-**In Isaac instead:**
+Start the rig without direct teleop. Set `FINETUNED_PATH` to the directory
+containing the trained MolmoAct2 `config.json` and weights. The fallback
+`../SparkRobot/MolmoAct2/lerobot_training/last/pretrained_model` was missing
+on the lab workstation at the last check. Confirm the task and checkpoint
+before live operation.
 
 ```bash
-./scripts/isaac_python.sh -m sparklab_sim.policy_server --port 8081 --physics   # terminal 1
-./scripts/rollout.sh --robot=sim --policy=stock                                 # terminal 2
+export FINETUNED_PATH=/path/to/pretrained_model
+./scripts/rollout.sh --dry-run
 ```
 
-**If the arm moves sluggishly**, look for `loop running slower than target` in the
-log and try `--no-foxglove`.
+A dry run checks topic discovery and prints the command. It does not load
+or validate weights. Gaze4Collab has [separate checkpoints and startup](../HANDOVER_LINEARBOT.md#gaze4collab-rollout).
 
-## Find out why a policy misbehaves
+**Choose one run mode.** These commands target hardware. A live task or
+resume can start motion. Extra flags such as `--duration=120` pass through.
 
-Run these in order; each rules out one layer.
+| Command | Behavior |
+|---|---|
+| `./scripts/rollout.sh` | Run the fine-tuned checkpoint |
+| `./scripts/rollout.sh --policy=stock` | Load the stock checkpoint |
+| `./scripts/rollout.sh --policy=stock-typed` | Specify stock policy parameters explicitly |
+| `./scripts/rollout.sh --mode=live --start-held=true` | Wait for a task or resume via [ROS](../src/lerobot_robot_sparklab/lerobot_robot_sparklab/rollout/README.md) or the [harness](../src/lerobot_robot_sparklab/lerobot_robot_sparklab/harness/README.md) |
+| `./scripts/rollout.sh --mode=dagger` | Record corrections with Quest takeover |
+
+If the log reports `loop running slower than target`, try `--no-foxglove`.
+
+### Isaac policy server
+
+Follow [Isaac conversion and startup](../src/sparklab_sim/README.md#the-policy-server).
+Use `--robot=sim` in the rollout terminal. Omitting it selects hardware.
+
+## Diagnose a rollout
+
+Set `FINETUNED_PATH` as above and `OTHER_CHECKPOINT` to a second model for
+the noise comparison. Run one analysis job at a time. A model (~13 GB),
+Isaac (~4 GB) and an analysis job (~13–27 GB) can exceed 32 GB of GPU memory.
 
 ```bash
-# 1. Is the data pipeline right? (compares the policy to the recorded human action)
-python scripts/analysis/validate_policy_pipeline.py --checkpoint <ckpt>/pretrained_model
-# 2. Does it follow the instruction? (--in-scene: only visible objects)
-python scripts/analysis/lang_probe.py --checkpoint <ckpt>/pretrained_model --in-scene
-# 3. Is it jerky?
-python scripts/analysis/compare_action_noise.py --checkpoints <ckpt1> <ckpt2> --episodes 0 5 12 --frames 2
-# 4. Does it lunge toward the rest pose?
-python scripts/analysis/inspect_policy_chunks.py --checkpoint <ckpt>/pretrained_model --episode 5
-# 5. Does the sim look different enough to matter? (needs the Isaac server)
-python scripts/analysis/compare_real_vs_sim_images.py --checkpoint <ckpt>/pretrained_model --port 8081
+# Compare predicted actions with human demonstrations.
+python scripts/analysis/validate_policy_pipeline.py --checkpoint "$FINETUNED_PATH"
+
+# Test instructions about visible objects.
+python scripts/analysis/lang_probe.py --checkpoint "$FINETUNED_PATH" --in-scene
+
+# Compare action noise across checkpoints.
+python scripts/analysis/compare_action_noise.py --checkpoints "$FINETUNED_PATH" "$OTHER_CHECKPOINT" --episodes 0 5 12 --frames 2
+
+# Inspect early moves toward rest.
+python scripts/analysis/inspect_policy_chunks.py --checkpoint "$FINETUNED_PATH" --episode 5
+
+# Compare rendered and real inputs with the Isaac server running.
+python scripts/analysis/compare_real_vs_sim_images.py --checkpoint "$FINETUNED_PATH" --port 8081
 ```
 
-`profile_rollout.py` times each stage of a slow loop; it takes the `lerobot-rollout`
-flags plus `--ticks`.
+`scripts/analysis/profile_rollout.py` times each stage. It accepts
+`lerobot-rollout` flags plus `--ticks`.
 
 ## Make the headset certificate
 
-```bash
-./scripts/make_certs.sh                  # every IP of this machine
-./scripts/make_certs.sh 10.195.64.139    # or only the ones you name
-```
-
-It writes `cert.pem` and `key.pem` in the repo root, where the launch looks. The
-headset must accept a new certificate once, so don't regenerate it casually.
-
-## Good to know
-
-- A rollout (~13 GB), the Isaac server (~4 GB) and an analysis script (~13–27 GB)
-  won't all fit in the GPU's 32 GB at once.
+Run `./scripts/make_certs.sh` once for all local IP addresses or
+`./scripts/make_certs.sh 10.195.64.140` for the lab LAN only.
+The launch reads `cert.pem` and `key.pem` from the repo root. Verify and
+accept the new certificate on the headset after regeneration.

@@ -59,7 +59,7 @@ class YamUltraFollowerConfig(RobotConfig):
     park_on_disconnect: bool = True
     # Ids from the rig file, each read from /cameras/<id>/color/image_raw.
     # Not `cameras`: RobotConfig reserves that for LeRobot CameraConfigs.
-    camera_rig: str = "cameras.yaml"
+    camera_rig: str = "cameras_pi05.yaml"
     camera_ids: list[str] | None = None
     connect_timeout_s: float = 10.0
     # False while the GELLO nodes drive the arms: no command publishers, as their arm check

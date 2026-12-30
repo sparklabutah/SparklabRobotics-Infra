@@ -1,5 +1,6 @@
-# LinearBot cameras for pi0.5: colour only, 424x240 @ 30, ids match the bimanual rig's dataset columns.
-# SDK serials follow the original YAM wrist mapping. Verify sides after remounting.
+# Default bimanual rig. Three passive cables on the Pi USB 2 hub.
+host: pi
+jpeg_quality: 92
 cameras:
   left_wrist:  { serial: "353322271147", model: D405, width: 424, height: 240, fps: 30, depth: false, advanced_json: hand_default.json }
   right_wrist: { serial: "323622272781", model: D405, width: 424, height: 240, fps: 30, depth: false, advanced_json: hand_default.json }
